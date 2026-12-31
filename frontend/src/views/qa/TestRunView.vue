@@ -67,6 +67,7 @@ const columns: Column<TestRunSummary>[] = [
     key: "created_at",
     title: "提交时间",
     width: 150,
+    secondary: true,
     compare: (a, b) => a.created_at.localeCompare(b.created_at),
   },
 ];

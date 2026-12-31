@@ -1,7 +1,9 @@
 import type { Artifact, ArtifactKind, ArtifactRow } from "../../api/types";
 import type { Column } from "../../components/DataTable.vue";
+import type { Fact } from "../../components/FactList.vue";
 import { formatTime } from "../../lib/format";
 import { DESIGN_KIND, statusOf } from "../../lib/labels";
+import { itemRoute } from "../../lib/routes";
 
 interface Module {
   description: string;
@@ -106,8 +108,8 @@ export function artifactColumns(kind: ArtifactKind): Column<ArtifactRow>[] {
   ];
 }
 
-export function artifactFacts(artifact: Artifact): { label: string; value: string }[] {
-  const facts = [
+export function artifactFacts(project: string, artifact: Artifact): Fact[] {
+  const facts: Fact[] = [
     { label: "版本", value: `v${artifact.version}` },
     { label: "更新时间", value: formatTime(artifact.updated_at) },
   ];
@@ -116,7 +118,11 @@ export function artifactFacts(artifact: Artifact): { label: string; value: strin
       facts.push({ label: "来源", value: artifact.source || "未注明" });
       break;
     case "ui_spec":
-      facts.push({ label: "所属 PRD", value: artifact.prd });
+      facts.push({
+        label: "所属 PRD",
+        value: artifact.prd,
+        to: itemRoute(project, "prd_item", artifact.prd),
+      });
       break;
     case "system_design":
       facts.push({ label: "类型", value: DESIGN_KIND[artifact.design_kind] });

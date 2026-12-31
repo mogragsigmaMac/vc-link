@@ -18,7 +18,7 @@ import { useLoader } from "../../composables/useLoader";
 import { formatTime } from "../../lib/format";
 import { impactReason } from "../../lib/impact";
 import { KIND, ROLE, statusOf } from "../../lib/labels";
-import { itemRoute } from "../../lib/routes";
+import { codeRoute, itemRoute } from "../../lib/routes";
 
 const props = defineProps<{ project: string }>();
 const drawer = useDrawer();
@@ -140,7 +140,11 @@ const columns: Column<ImpactFlag>[] = [
         <template v-if="open !== null">
           <FactList
             :facts="[
-              { label: '受影响条目', value: `${KIND[open.entity.kind]} ${open.entity.code}` },
+              {
+                label: '受影响条目',
+                value: `${KIND[open.entity.kind]} ${open.entity.code}`,
+                to: codeRoute(project, open.entity.code) ?? undefined,
+              },
               { label: '条目状态', value: statusOf(open.entity.status).label },
               { label: '负责', value: open.assignee ?? ROLE[open.owner_role] },
               { label: '产生时间', value: formatTime(open.created_at) },

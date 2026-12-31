@@ -1,5 +1,15 @@
 <script setup lang="ts">
-defineProps<{ facts: { label: string; value: string; mono?: boolean }[] }>();
+import { RouterLink, type RouteLocationRaw } from "vue-router";
+
+export interface Fact {
+  label: string;
+  value: string;
+  mono?: boolean;
+  to?: RouteLocationRaw;
+}
+
+defineProps<{ facts: Fact[] }>();
+const isWebAddress = (value: string): boolean => /^https?:\/\//.test(value);
 </script>
 
 <template>
@@ -12,7 +22,21 @@ defineProps<{ facts: { label: string; value: string; mono?: boolean }[] }>();
         {{ fact.label }}
       </dt>
       <dd :class="{ mono: fact.mono }">
-        {{ fact.value }}
+        <RouterLink
+          v-if="fact.to"
+          :to="fact.to"
+        >
+          {{ fact.value }}
+        </RouterLink>
+        <a
+          v-else-if="isWebAddress(fact.value)"
+          :href="fact.value"
+          target="_blank"
+          rel="noopener noreferrer"
+        >{{ fact.value }}</a>
+        <template v-else>
+          {{ fact.value }}
+        </template>
       </dd>
     </div>
   </dl>

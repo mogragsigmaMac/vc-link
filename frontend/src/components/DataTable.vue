@@ -42,7 +42,7 @@ const antColumns = computed(() =>
   })),
 );
 const minWidth = computed(() =>
-  shown.value.reduce((total, column) => total + (column.width ?? 220), 0),
+  shown.value.reduce((total, column) => total + (column.width ?? (props.compact ? 150 : 220)), 0),
 );
 
 function onRow(row: Row) {

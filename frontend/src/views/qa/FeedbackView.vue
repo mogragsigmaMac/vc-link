@@ -78,10 +78,10 @@ const options = computed(() => [
 
 /** No sorting on the first columns: the server already puts new and severe problems first. */
 const columns: Column<FeedbackSummary>[] = [
-  { key: "code", title: "编号", width: 92 },
+  { key: "code", title: "编号", width: 84 },
   { key: "title", title: "问题" },
-  { key: "baseline", title: "基线对比", width: 100 },
-  { key: "severity", title: "严重度", width: 76 },
+  { key: "baseline", title: "基线对比", width: 92 },
+  { key: "severity", title: "严重度", width: 72 },
   { key: "status", title: "状态", width: 108 },
   { key: "category", title: "类别", width: 130, secondary: true },
   { key: "build", title: "构建", width: 140, secondary: true },

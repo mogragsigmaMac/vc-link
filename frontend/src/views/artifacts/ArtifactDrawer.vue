@@ -168,7 +168,7 @@ const setStatus = (status: string) =>
           @changed="refresh"
         />
       </DetailSection>
-      <FactList :facts="artifactFacts(artifact)" />
+      <FactList :facts="artifactFacts(project, artifact)" />
       <DetailSection :title="MODULES[kind].bodyTitle">
         <MarkdownViewer :source="artifact.body_md" />
       </DetailSection>
