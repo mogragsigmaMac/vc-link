@@ -9,6 +9,8 @@ User=vc-link
 Group=vc-link
 WorkingDirectory=/opt/vc-link/backend
 EnvironmentFile=/etc/vc-link/vc-link.env
+# Creates /var/lib/vc-link for evidence files and UI spec images.
+StateDirectory=vc-link
 ExecStart=/opt/vc-link/backend/.venv/bin/uvicorn vcl.adapters.api.app:app --host 127.0.0.1 --port 8000 --workers 1
 Restart=on-failure
 RestartSec=3
