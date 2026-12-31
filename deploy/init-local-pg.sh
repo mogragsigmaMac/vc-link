@@ -14,12 +14,32 @@ if ! command -v psql >/dev/null 2>&1; then
   exit 1
 fi
 
+detect_pg_cluster() {
+  if ! command -v pg_lsclusters >/dev/null 2>&1; then
+    return 1
+  fi
+  pg_lsclusters --no-header 2>/dev/null | awk '
+    $4 == "online" { print $1, $2; exit }
+    NR == 1 { first_ver = $1; first_name = $2 }
+    END {
+      if (first_ver != "") {
+        print first_ver, first_name
+      }
+    }
+  '
+}
+
 start_postgres() {
   if pg_isready -h "$DB_HOST" -p "$DB_PORT" >/dev/null 2>&1; then
     return 0
   fi
   if command -v pg_ctlcluster >/dev/null 2>&1; then
-    sudo pg_ctlcluster 16 main start >/dev/null 2>&1 || true
+    cluster="$(detect_pg_cluster || true)"
+    if [[ -n "${cluster}" ]]; then
+      # cluster is "<version> <name>", e.g. "16 main" or "17 main"
+      # shellcheck disable=SC2086
+      sudo pg_ctlcluster ${cluster} start >/dev/null 2>&1 || true
+    fi
   fi
   if command -v service >/dev/null 2>&1; then
     sudo service postgresql start >/dev/null 2>&1 || true
@@ -34,13 +54,6 @@ start_postgres() {
   echo "Error: PostgreSQL is not accepting connections on ${DB_HOST}:${DB_PORT}." >&2
   echo "Start PostgreSQL, then rerun: ./deploy/init-local-pg.sh" >&2
   exit 1
-}
-
-psql_super() {
-  if sudo -n -u postgres psql -v ON_ERROR_STOP=1 "$@" >/dev/null 2>&1 || sudo -u postgres psql -v ON_ERROR_STOP=1 "$@"; then
-    return 0
-  fi
-  psql -v ON_ERROR_STOP=1 -d postgres "$@"
 }
 
 start_postgres

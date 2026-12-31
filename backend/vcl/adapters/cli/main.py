@@ -13,7 +13,8 @@ app = typer.Typer(
     name="vcl",
     help=(
         "VC Link CLI. Talks to /api/v1 over HTTP and never opens the database.\n\n"
-        "Examples:\n"
+        "Examples:\n\n"
+        "\b\n"
         "  vcl --help\n"
         "  vcl auth whoami\n"
         "  VCL_API_KEY=vcl_xxxxxxxx_... vcl auth whoami --json"
@@ -26,7 +27,8 @@ app = typer.Typer(
 auth_app = typer.Typer(
     help=(
         "Authentication commands.\n\n"
-        "Examples:\n"
+        "Examples:\n\n"
+        "\b\n"
         "  vcl auth --help\n"
         "  vcl auth whoami\n"
         "  vcl auth whoami --json"
@@ -39,7 +41,21 @@ auth_app = typer.Typer(
 app.add_typer(auth_app, name="auth")
 
 
-def _fail(error: CliError) -> None:
+def _fail(error: CliError, *, json_output: bool = False) -> None:
+    if json_output:
+        typer.echo(
+            json.dumps(
+                {
+                    "error": {
+                        "code": error.code,
+                        "message": error.message,
+                        "hint": error.hint,
+                    }
+                },
+                ensure_ascii=False,
+            )
+        )
+        raise typer.Exit(error.exit_code)
     typer.echo(f"Error: {error.message}", err=True)
     if error.hint:
         typer.echo(error.hint, err=True)
@@ -51,6 +67,8 @@ def _root() -> None:
     """VC Link command-line client.
 
     Examples:
+
+    \b
       vcl --help
       vcl auth whoami
       VCL_API_KEY=vcl_xxxxxxxx_... vcl auth whoami --json
@@ -62,6 +80,8 @@ def _auth() -> None:
     """Inspect the current API key.
 
     Examples:
+
+    \b
       vcl auth --help
       vcl auth whoami
       vcl auth whoami --json
@@ -78,6 +98,8 @@ def whoami(
     """Return the Principal for VCL_API_KEY or ~/.config/vcl/credentials.
 
     Examples:
+
+    \b
       vcl auth whoami
       vcl auth whoami --json
       VCL_API_KEY=vcl_xxxxxxxx_... vcl auth whoami --json
@@ -86,7 +108,7 @@ def whoami(
         api_key = load_api_key()
         payload = request_json("GET", "/api/v1/auth/whoami", api_key=api_key)
     except CliError as exc:
-        _fail(exc)
+        _fail(exc, json_output=json_output)
         return
 
     if json_output:

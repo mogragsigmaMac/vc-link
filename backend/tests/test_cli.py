@@ -4,77 +4,14 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import subprocess
-import time
-from collections.abc import Iterator
 from pathlib import Path
 
-import httpx
-import pytest
 from sqlmodel import Session
 
 from vcl.services.admin import bootstrap_admin
 
 BACKEND = Path(__file__).resolve().parents[1]
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
-@pytest.fixture
-def live_server() -> Iterator[str]:
-    port = _free_port()
-    env = os.environ.copy()
-    env.setdefault("DATABASE_URL", "postgresql+psycopg://vcl:vcl@127.0.0.1:5432/vcl")
-    process = subprocess.Popen(
-        [
-            "uv",
-            "run",
-            "uvicorn",
-            "vcl.adapters.api.app:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-            "--workers",
-            "1",
-        ],
-        cwd=BACKEND,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    base = f"http://127.0.0.1:{port}"
-    deadline = time.time() + 20
-    last_error = "server did not start"
-    while time.time() < deadline:
-        if process.poll() is not None:
-            output = process.stdout.read() if process.stdout else ""
-            raise RuntimeError(f"uvicorn exited early: {output}")
-        try:
-            response = httpx.get(f"{base}/health", timeout=0.5)
-            if response.status_code == 200:
-                break
-        except httpx.HTTPError as exc:
-            last_error = str(exc)
-        time.sleep(0.1)
-    else:
-        process.terminate()
-        raise RuntimeError(last_error)
-    try:
-        yield base
-    finally:
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=5)
 
 
 def _vcl(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:

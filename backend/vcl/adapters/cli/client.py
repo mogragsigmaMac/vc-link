@@ -16,11 +16,19 @@ USER_AGENT = "vcl-cli/0.1.0"
 
 
 class CliError(Exception):
-    def __init__(self, message: str, *, exit_code: int, hint: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        exit_code: int,
+        hint: str | None = None,
+        code: str = "CLI_ERROR",
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.exit_code = exit_code
         self.hint = hint
+        self.code = code
 
 
 def base_url() -> str:
@@ -38,6 +46,7 @@ def load_api_key() -> str:
                 f"{CREDENTIALS_PATH} must have mode 600",
                 exit_code=3,
                 hint=f"chmod 600 {CREDENTIALS_PATH}",
+                code="UNAUTHENTICATED",
             )
         value = CREDENTIALS_PATH.read_text(encoding="utf-8").strip()
         if value:
@@ -50,6 +59,7 @@ def load_api_key() -> str:
             "Example:\n"
             "  VCL_API_KEY=vcl_xxxxxxxx_... vcl auth whoami"
         ),
+        code="UNAUTHENTICATED",
     )
 
 
@@ -79,6 +89,7 @@ def request_json(
                 "Example:\n"
                 "  VCL_BASE_URL=http://127.0.0.1:8000 vcl auth whoami"
             ),
+            code="UNAUTHENTICATED",
         ) from exc
 
     payload: dict[str, Any]
@@ -98,8 +109,9 @@ def request_json(
         if response.status_code == 404:
             exit_code = 6
         raise CliError(
-            f"{code}: {message}",
+            message,
             exit_code=exit_code,
             hint=str(hint) if hint else None,
+            code=code,
         )
     return payload

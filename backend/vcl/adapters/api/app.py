@@ -6,6 +6,7 @@ from sqlmodel import Session
 from vcl.adapters.api.deps import detect_api_channel, get_session
 from vcl.adapters.api.errors import domain_error_handler
 from vcl.adapters.api.schemas import HealthResponse, PrincipalOut
+from vcl.adapters.mcp.auth import McpAuthMiddleware
 from vcl.adapters.mcp.server import mcp
 from vcl.domain.enums import KeyChannel
 from vcl.domain.errors import DomainError
@@ -13,6 +14,7 @@ from vcl.services.auth import authenticate_api_key
 from vcl.services.health import check_health
 
 mcp_app = mcp.http_app(path="/mcp")
+mcp_app.add_middleware(McpAuthMiddleware)
 
 app = FastAPI(
     title="VC Link",

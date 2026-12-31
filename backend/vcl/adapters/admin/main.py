@@ -16,7 +16,8 @@ app = typer.Typer(
     name="vcl-admin",
     help=(
         "Local VC Link administration. Run on the server; talks directly to PostgreSQL.\n\n"
-        "Examples:\n"
+        "Examples:\n\n"
+        "\b\n"
         "  vcl-admin --help\n"
         '  vcl-admin bootstrap --name "Admin"\n'
         '  vcl-admin reset-key --name "Admin"'
@@ -60,11 +61,36 @@ def _print_issued(result: IssuedAdminKey, *, json_output: bool, key_field: str) 
     typer.echo("note: this key is shown only once; save it now")
 
 
-def _handle_domain(error: DomainError) -> None:
-    typer.echo(f"Error: {error.message}", err=True)
-    if error.hint:
-        typer.echo(error.hint, err=True)
-    raise typer.Exit(_EXIT.get(error.code, 1))
+def _emit_error(
+    *,
+    json_output: bool,
+    code: str,
+    message: str,
+    hint: str | None,
+    exit_code: int,
+) -> None:
+    if json_output:
+        typer.echo(
+            json.dumps(
+                {"error": {"code": code, "message": message, "hint": hint}},
+                ensure_ascii=False,
+            )
+        )
+        raise typer.Exit(exit_code)
+    typer.echo(f"Error: {message}", err=True)
+    if hint:
+        typer.echo(hint, err=True)
+    raise typer.Exit(exit_code)
+
+
+def _handle_domain(error: DomainError, *, json_output: bool) -> None:
+    _emit_error(
+        json_output=json_output,
+        code=error.code.value,
+        message=error.message,
+        hint=error.hint,
+        exit_code=_EXIT.get(error.code, 1),
+    )
 
 
 @app.callback()
@@ -72,6 +98,8 @@ def _root() -> None:
     """Local administration for empty-database bootstrap and key recovery.
 
     Examples:
+
+    \b
       vcl-admin --help
       vcl-admin bootstrap --name "Admin"
       vcl-admin reset-key --name "Admin"
@@ -92,29 +120,39 @@ def bootstrap(
     """Create the first admin user and initial API key on an empty database.
 
     Examples:
+
+    \b
       vcl-admin bootstrap --name "Admin"
       vcl-admin bootstrap --name "Admin" --json
       DATABASE_URL=postgresql+psycopg://vcl:vcl@127.0.0.1:5432/vcl \\
         vcl-admin bootstrap --name "Admin"
     """
     if name is None or not name.strip():
-        typer.echo("Error: --name is required.", err=True)
-        typer.echo('Example: vcl-admin bootstrap --name "Admin"', err=True)
-        raise typer.Exit(2)
+        _emit_error(
+            json_output=json_output,
+            code="VALIDATION_ERROR",
+            message="--name is required.",
+            hint='Example: vcl-admin bootstrap --name "Admin"',
+            exit_code=2,
+        )
     try:
         with session_scope() as session:
-            result = bootstrap_admin(session, name)
+            result = bootstrap_admin(session, name or "")
     except DomainError as exc:
-        _handle_domain(exc)
+        _handle_domain(exc, json_output=json_output)
         return
     except SQLAlchemyError as exc:
-        typer.echo(f"Error: cannot connect to the database: {exc}", err=True)
-        typer.echo(
-            "Hint: start PostgreSQL and set DATABASE_URL, then rerun "
-            'vcl-admin bootstrap --name "Admin"',
-            err=True,
+        _emit_error(
+            json_output=json_output,
+            code="DATABASE_UNAVAILABLE",
+            message=f"cannot connect to the database: {exc}",
+            hint=(
+                "start PostgreSQL and set DATABASE_URL, then rerun "
+                'vcl-admin bootstrap --name "Admin"'
+            ),
+            exit_code=1,
         )
-        raise typer.Exit(1) from exc
+        return
     _print_issued(result, json_output=json_output, key_field="initial_key")
 
 
@@ -132,29 +170,39 @@ def reset_key(
     """Issue a new API key for an existing active admin without revoking other keys.
 
     Examples:
+
+    \b
       vcl-admin reset-key --name "Admin"
       vcl-admin reset-key --name "Admin" --json
       DATABASE_URL=postgresql+psycopg://vcl:vcl@127.0.0.1:5432/vcl \\
         vcl-admin reset-key --name "Admin"
     """
     if name is None or not name.strip():
-        typer.echo("Error: --name is required.", err=True)
-        typer.echo('Example: vcl-admin reset-key --name "Admin"', err=True)
-        raise typer.Exit(2)
+        _emit_error(
+            json_output=json_output,
+            code="VALIDATION_ERROR",
+            message="--name is required.",
+            hint='Example: vcl-admin reset-key --name "Admin"',
+            exit_code=2,
+        )
     try:
         with session_scope() as session:
-            result = reset_admin_key(session, name)
+            result = reset_admin_key(session, name or "")
     except DomainError as exc:
-        _handle_domain(exc)
+        _handle_domain(exc, json_output=json_output)
         return
     except SQLAlchemyError as exc:
-        typer.echo(f"Error: cannot connect to the database: {exc}", err=True)
-        typer.echo(
-            "Hint: start PostgreSQL and set DATABASE_URL, then rerun "
-            'vcl-admin reset-key --name "Admin"',
-            err=True,
+        _emit_error(
+            json_output=json_output,
+            code="DATABASE_UNAVAILABLE",
+            message=f"cannot connect to the database: {exc}",
+            hint=(
+                "start PostgreSQL and set DATABASE_URL, then rerun "
+                'vcl-admin reset-key --name "Admin"'
+            ),
+            exit_code=1,
         )
-        raise typer.Exit(1) from exc
+        return
     _print_issued(result, json_output=json_output, key_field="new_key")
 
 
