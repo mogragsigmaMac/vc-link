@@ -18,6 +18,7 @@ class Operation(StrEnum):
     REGISTER_BUILD = "register_build"
     LINK_TRACE = "link_trace"
     WRITE_TEST_CASE = "write_test_case"
+    UPLOAD_EVIDENCE = "upload_evidence"
     SUBMIT_TEST_RUN = "submit_test_run"
     READ_REPORTS = "read_reports"
     SUBMIT_FEEDBACK = "submit_feedback"
@@ -41,6 +42,7 @@ MATRIX: dict[Operation, frozenset[UserRole]] = {
     Operation.REGISTER_BUILD: frozenset({UserRole.ADMIN, UserRole.DEV}),
     Operation.LINK_TRACE: frozenset({UserRole.ADMIN, UserRole.PM, UserRole.DEV, UserRole.QA}),
     Operation.WRITE_TEST_CASE: frozenset({UserRole.ADMIN, UserRole.QA}),
+    Operation.UPLOAD_EVIDENCE: frozenset({UserRole.ADMIN, UserRole.QA}),
     Operation.SUBMIT_TEST_RUN: frozenset({UserRole.ADMIN, UserRole.QA}),
     Operation.READ_REPORTS: frozenset({UserRole.ADMIN, UserRole.PM, UserRole.DEV, UserRole.QA}),
     Operation.SUBMIT_FEEDBACK: frozenset({UserRole.ADMIN, UserRole.QA}),
@@ -59,6 +61,10 @@ WRITE_OPERATION_FOR_KIND: dict[EntityKind, Operation] = {
     EntityKind.SYSTEM_DESIGN: Operation.WRITE_SYSTEM_DESIGN,
     EntityKind.DEV_TASK: Operation.WRITE_DEV_TASK,
     EntityKind.TEST_CASE: Operation.WRITE_TEST_CASE,
+    EntityKind.TEST_RUN: Operation.SUBMIT_TEST_RUN,
+    EntityKind.TEST_FEEDBACK: Operation.SUBMIT_FEEDBACK,
+    EntityKind.EVIDENCE: Operation.UPLOAD_EVIDENCE,
+    EntityKind.IMPACT_FLAG: Operation.ACK_IMPACT,
 }
 
 

@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlmodel import Session, col, select
 
 from vcl.db.models import Revision
+from vcl.domain.artifacts import ARTIFACTS
 from vcl.domain.enums import EntityKind, RefIntent
 from vcl.domain.errors import DomainError, ErrorCode
 from vcl.domain.principal import Principal
@@ -93,6 +94,7 @@ def get_revision_diff(
         ref=ref,
         kind=kind,
         intent=RefIntent.READ,
+        allowed=ARTIFACTS,
     )
     entity = load_entity(session, resolved.candidate.kind, UUID(resolved.candidate.entity_id))
     left = _revision(session, resolved.candidate.kind, entity.id, from_version)

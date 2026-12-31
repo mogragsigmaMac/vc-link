@@ -1,10 +1,10 @@
-"""Project lookup and membership checks shared by Phase 1 services."""
+"""Project lookup and membership checks shared by services."""
 
 from uuid import UUID
 
 from sqlmodel import Session, select
 
-from vcl.db.models import Project
+from vcl.db.models import Project, User
 from vcl.domain.enums import ProjectStatus, UserRole
 from vcl.domain.errors import DomainError, ErrorCode
 from vcl.domain.principal import Principal
@@ -45,6 +45,11 @@ def require_project(
             hint="Archived projects are read-only.",
         )
     return project
+
+
+def user_name(session: Session, user_id: UUID | None) -> str | None:
+    user = session.get(User, user_id) if user_id is not None else None
+    return user.name if user is not None else None
 
 
 def project_ids_for(principal: Principal) -> list[UUID]:

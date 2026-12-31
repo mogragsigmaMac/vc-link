@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from vcl.db.models import DevTask, PrdItem, RawRequirement, SystemDesign, TestCase, UiSpec
+from vcl.db.models import (
+    DevTask,
+    Evidence,
+    ImpactFlag,
+    PrdItem,
+    RawRequirement,
+    SystemDesign,
+    TestCase,
+    TestFeedback,
+    TestRun,
+    UiSpec,
+)
 from vcl.domain.artifacts import parse_entity_kind
 from vcl.domain.enums import EntityKind, RefIntent
 from vcl.domain.errors import DomainError, ErrorCode
@@ -24,7 +37,14 @@ _MODELS: dict[EntityKind, type[Any]] = {
     EntityKind.SYSTEM_DESIGN: SystemDesign,
     EntityKind.DEV_TASK: DevTask,
     EntityKind.TEST_CASE: TestCase,
+    EntityKind.TEST_FEEDBACK: TestFeedback,
+    EntityKind.TEST_RUN: TestRun,
+    EntityKind.EVIDENCE: Evidence,
+    EntityKind.IMPACT_FLAG: ImpactFlag,
 }
+
+# These records have no title, so only their code can match a ref.
+_CODE_ONLY = frozenset({EntityKind.TEST_RUN, EntityKind.EVIDENCE, EntityKind.IMPACT_FLAG})
 
 
 def resolve_ref(
@@ -35,12 +55,20 @@ def resolve_ref(
     ref: str,
     kind: str | None = None,
     intent: RefIntent = RefIntent.READ,
+    allowed: Collection[EntityKind] = tuple(_MODELS),
 ) -> ResolvedRef:
+    """Resolve a code or title inside one project, considering only the allowed kinds."""
     require_operation(principal, Operation.READ_PROJECT)
     project = require_project(session, principal, project_key)
     parsed_kind = _parse_kind(kind)
     query = normalize_query(ref)
-    kinds = [parsed_kind] if parsed_kind is not None else list(_MODELS)
+    if parsed_kind is not None and parsed_kind not in allowed:
+        raise DomainError(
+            ErrorCode.VALIDATION_ERROR,
+            f'kind "{parsed_kind.value}" is not supported here',
+            hint=f"Use one of: {', '.join(sorted(item.value for item in allowed))}.",
+        )
+    kinds = [parsed_kind] if parsed_kind is not None else list(allowed)
     code_hits = _collect(session, project.id, project.key, kinds, code=query)
     title_hits = [] if code_hits else _collect(session, project.id, project.key, kinds, title=query)
     substring_hits = (
@@ -69,6 +97,12 @@ def search_items(
     require_operation(principal, Operation.READ_PROJECT)
     project = require_project(session, principal, project_key)
     parsed_kind = _parse_kind(kind)
+    if parsed_kind in _CODE_ONLY:
+        raise DomainError(
+            ErrorCode.VALIDATION_ERROR,
+            f'"{parsed_kind.value}" has no title to search',
+            hint="Use vcl test-run list, vcl impact list, or resolve its code.",
+        )
     kinds = [parsed_kind] if parsed_kind is not None else list(_MODELS)
     hits = _collect(
         session,
@@ -98,7 +132,10 @@ def _parse_kind(kind: str | None) -> EntityKind | None:
         raise DomainError(
             ErrorCode.VALIDATION_ERROR,
             f'unknown kind "{kind}"',
-            hint="Use requirement, prd, ui_spec, design, task, or test_case.",
+            hint=(
+                "Use requirement, prd, ui_spec, design, task, test_case, "
+                "test_run, feedback, evidence, or impact."
+            ),
         ) from exc
 
 
@@ -116,6 +153,8 @@ def _collect(
 ) -> list[RefCandidate]:
     hits: list[RefCandidate] = []
     for kind in kinds:
+        if kind in _CODE_ONLY and code is None:
+            continue
         model = _MODELS[kind]
         statement = select(model).where(model.project_id == project_id)
         if code is not None:
@@ -130,16 +169,27 @@ def _collect(
         if status is not None:
             statement = statement.where(model.status == status)
         for row in session.exec(statement).all():
+            title_text, status_text, updated_at = _describe(kind, row)
             hits.append(
                 RefCandidate(
                     kind=kind,
                     entity_id=str(row.id),
                     code=row.code,
-                    title=row.title,
-                    status=row.status,
-                    updated_at=row.updated_at,
+                    title=title_text,
+                    status=status_text,
+                    updated_at=updated_at,
                     project_id=str(project_id),
                     project_key=project_key,
                 )
             )
     return hits
+
+
+def _describe(kind: EntityKind, row: Any) -> tuple[str, str, datetime]:
+    if kind == EntityKind.TEST_RUN:
+        return row.code, "recorded", row.created_at
+    if kind == EntityKind.EVIDENCE:
+        return row.code, row.kind, row.created_at
+    if kind == EntityKind.IMPACT_FLAG:
+        return row.code, "acknowledged" if row.acked_at else "open", row.created_at
+    return row.title, row.status, row.updated_at

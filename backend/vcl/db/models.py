@@ -1,17 +1,20 @@
-"""SQLModel tables for identity, access, audit, and Phase 1 traceability."""
+"""SQLModel tables for identity, access, audit, traceability, and the QA feedback loop."""
 
 from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Column,
     DateTime,
+    ForeignKeyConstraint,
     Index,
     Text,
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
 from vcl.domain.clock import utcnow
@@ -299,6 +302,8 @@ class DevTask(SQLModel, table=True):
             name="ck_dev_tasks_origin_feedback",
         ),
         CheckConstraint("version >= 1", name="ck_dev_tasks_version"),
+        # One generated fix task per feedback, so routing twice cannot create a second.
+        Index("uq_dev_tasks_source_feedback", "source_feedback_id", unique=True),
     )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
@@ -307,7 +312,7 @@ class DevTask(SQLModel, table=True):
     title: str = Field(max_length=300)
     assignee_id: UUID | None = Field(default=None, foreign_key="users.id", index=True)
     origin: str = Field(default="planned", max_length=16)
-    source_feedback_id: UUID | None = Field(default=None)
+    source_feedback_id: UUID | None = Field(default=None, foreign_key="test_feedbacks.id")
     status: str = Field(default="todo", max_length=32)
     version: int = Field(default=1)
     created_by: UUID = Field(foreign_key="users.id")
@@ -348,7 +353,7 @@ class TestCase(SQLModel, table=True):
     steps_md: str = Field(default="", sa_column=Column(Text, nullable=False, server_default=""))
     expected_md: str = Field(default="", sa_column=Column(Text, nullable=False, server_default=""))
     last_result: str = Field(default="untested", max_length=16)
-    last_run_id: UUID | None = Field(default=None)
+    last_run_id: UUID | None = Field(default=None, foreign_key="test_runs.id")
     status: str = Field(default="draft", max_length=32)
     version: int = Field(default=1)
     created_by: UUID = Field(foreign_key="users.id")
@@ -434,14 +439,22 @@ class TraceLink(SQLModel, table=True):
         CheckConstraint(
             "from_kind IN ("
             "'raw_requirement', 'prd_item', 'ui_spec', "
-            "'system_design', 'dev_task', 'test_case')",
+            "'system_design', 'dev_task', 'test_case', 'test_run')",
             name="ck_trace_links_from_kind",
         ),
         CheckConstraint(
             "to_kind IN ("
             "'raw_requirement', 'prd_item', 'ui_spec', "
-            "'system_design', 'dev_task', 'test_case')",
+            "'system_design', 'dev_task', 'test_case', 'test_feedback')",
             name="ck_trace_links_to_kind",
+        ),
+        CheckConstraint(
+            "CASE rel "
+            "WHEN 'reports' THEN from_kind IN ('test_run', 'test_case') "
+            "AND to_kind = 'test_feedback' "
+            "WHEN 'addresses' THEN from_kind = 'dev_task' AND to_kind = 'test_feedback' "
+            "ELSE from_kind <> 'test_run' AND to_kind <> 'test_feedback' END",
+            name="ck_trace_links_rel_ends",
         ),
     )
 
@@ -457,3 +470,239 @@ class TraceLink(SQLModel, table=True):
         default_factory=_utcnow,
         sa_column=Column(DateTime(timezone=True), nullable=False, server_default=text("now()")),
     )
+
+
+class TestRun(SQLModel, table=True):
+    __test__ = False
+    __tablename__ = "test_runs"
+    __table_args__ = (
+        UniqueConstraint("project_id", "code", name="uq_test_runs_project_code"),
+        UniqueConstraint("project_id", "idempotency_key", name="uq_test_runs_idempotency"),
+    )
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    project_id: UUID = Field(foreign_key="projects.id", index=True)
+    code: str = Field(max_length=32)
+    build_id: UUID = Field(foreign_key="builds.id")
+    baseline_build_id: UUID | None = Field(default=None, foreign_key="builds.id")
+    summary_md: str = Field(default="", sa_column=Column(Text, nullable=False, server_default=""))
+    submitted_by: UUID = Field(foreign_key="users.id")
+    idempotency_key: str | None = Field(default=None, max_length=200)
+    created_at: datetime = Field(
+        default_factory=_utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    )
+
+
+class TestRunResult(SQLModel, table=True):
+    __test__ = False
+    __tablename__ = "test_run_results"
+    __table_args__ = (
+        UniqueConstraint("test_run_id", "test_case_id", name="uq_test_run_results_case"),
+        CheckConstraint(
+            "result IN ('passed', 'failed', 'blocked')", name="ck_test_run_results_result"
+        ),
+    )
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    test_run_id: UUID = Field(foreign_key="test_runs.id")
+    test_case_id: UUID = Field(foreign_key="test_cases.id", index=True)
+    result: str = Field(max_length=16)
+    note_md: str = Field(default="", sa_column=Column(Text, nullable=False, server_default=""))
+
+
+class TestFeedback(SQLModel, table=True):
+    __test__ = False
+    __tablename__ = "test_feedbacks"
+    __table_args__ = (
+        UniqueConstraint("project_id", "code", name="uq_test_feedbacks_project_code"),
+        UniqueConstraint("project_id", "idempotency_key", name="uq_test_feedbacks_idempotency"),
+        # Referenced by test_feedback_targets so target kinds always match the category.
+        UniqueConstraint("id", "category", name="uq_test_feedbacks_id_category"),
+        CheckConstraint(
+            "category IN ('unclassified', 'prd_design', 'code_impl')",
+            name="ck_test_feedbacks_category",
+        ),
+        CheckConstraint(
+            "CASE status "
+            "WHEN 'submitted' THEN category = 'unclassified' "
+            "WHEN 'routed_pm' THEN category = 'prd_design' "
+            "WHEN 'routed_dev' THEN category = 'code_impl' "
+            "WHEN 'fixed' THEN category <> 'unclassified' "
+            "WHEN 'verified' THEN category <> 'unclassified' "
+            "WHEN 'reopened' THEN category <> 'unclassified' "
+            "WHEN 'duplicate' THEN true "
+            "WHEN 'rejected' THEN true "
+            "ELSE false END",
+            name="ck_test_feedbacks_status",
+        ),
+        CheckConstraint(
+            "(status = 'duplicate') = (duplicate_of_id IS NOT NULL)",
+            name="ck_test_feedbacks_duplicate",
+        ),
+        CheckConstraint("duplicate_of_id <> id", name="ck_test_feedbacks_not_own_duplicate"),
+        CheckConstraint(
+            "(status = 'rejected') = (reject_reason IS NOT NULL) AND btrim(reject_reason) <> ''",
+            name="ck_test_feedbacks_rejected",
+        ),
+        CheckConstraint(
+            "status NOT IN ('verified', 'reopened') OR verify_build_id IS NOT NULL",
+            name="ck_test_feedbacks_verify_build",
+        ),
+        CheckConstraint("baseline IN ('new', 'pre_existing')", name="ck_test_feedbacks_baseline"),
+        CheckConstraint("severity IN ('high', 'medium', 'low')", name="ck_test_feedbacks_severity"),
+        CheckConstraint(
+            "jsonb_array_length(repro_steps) > 0 AND btrim(expected) <> '' AND btrim(actual) <> ''",
+            name="ck_test_feedbacks_description",
+        ),
+        CheckConstraint("version >= 1", name="ck_test_feedbacks_version"),
+    )
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    project_id: UUID = Field(foreign_key="projects.id", index=True)
+    code: str = Field(max_length=32)
+    title: str = Field(max_length=300)
+    category: str = Field(default="unclassified", max_length=16)
+    status: str = Field(default="submitted", max_length=16)
+    severity: str = Field(max_length=16)
+    baseline: str = Field(default="new", max_length=16)
+    build_id: UUID = Field(foreign_key="builds.id")
+    baseline_build_id: UUID | None = Field(default=None, foreign_key="builds.id")
+    verify_build_id: UUID | None = Field(default=None, foreign_key="builds.id")
+    repro_steps: list[str] = Field(sa_column=Column(JSONB, nullable=False))
+    expected: str = Field(sa_column=Column(Text, nullable=False))
+    actual: str = Field(sa_column=Column(Text, nullable=False))
+    duplicate_of_id: UUID | None = Field(default=None, foreign_key="test_feedbacks.id")
+    reject_reason: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    test_case_id: UUID | None = Field(default=None, foreign_key="test_cases.id")
+    test_run_id: UUID | None = Field(default=None, foreign_key="test_runs.id", index=True)
+    submitted_by: UUID = Field(foreign_key="users.id")
+    idempotency_key: str | None = Field(default=None, max_length=200)
+    version: int = Field(default=1)
+    created_at: datetime = Field(
+        default_factory=_utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    )
+    updated_at: datetime = Field(
+        default_factory=_utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    )
+
+
+class TestFeedbackTarget(SQLModel, table=True):
+    __test__ = False
+    __tablename__ = "test_feedback_targets"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["feedback_id", "category"],
+            ["test_feedbacks.id", "test_feedbacks.category"],
+            name="fk_test_feedback_targets_feedback_category",
+        ),
+        CheckConstraint(
+            "(category = 'prd_design' AND target_kind IN ('prd_item', 'ui_spec')) OR "
+            "(category = 'code_impl' AND target_kind IN ('system_design', 'dev_task'))",
+            name="ck_test_feedback_targets_kind",
+        ),
+        CheckConstraint("routed_version >= 1", name="ck_test_feedback_targets_version"),
+    )
+
+    feedback_id: UUID = Field(primary_key=True)
+    target_kind: str = Field(primary_key=True, max_length=32)
+    target_id: UUID = Field(primary_key=True)
+    category: str = Field(max_length=16)
+    # Target version when routed or reopened. The landing gate needs a newer one.
+    routed_version: int
+
+
+class Evidence(SQLModel, table=True):
+    __tablename__ = "evidences"
+    __table_args__ = (
+        UniqueConstraint("project_id", "code", name="uq_evidences_project_code"),
+        CheckConstraint(
+            "num_nonnulls(test_run_id, test_run_result_id, feedback_id) <= 1",
+            name="ck_evidences_single_owner",
+        ),
+        CheckConstraint(
+            "kind IN ('screenshot', 'log', 'recording', 'output')", name="ck_evidences_kind"
+        ),
+        CheckConstraint("size > 0", name="ck_evidences_size"),
+    )
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    project_id: UUID = Field(foreign_key="projects.id", index=True)
+    code: str = Field(max_length=32)
+    test_run_id: UUID | None = Field(default=None, foreign_key="test_runs.id", index=True)
+    test_run_result_id: UUID | None = Field(
+        default=None, foreign_key="test_run_results.id", index=True
+    )
+    feedback_id: UUID | None = Field(default=None, foreign_key="test_feedbacks.id", index=True)
+    kind: str = Field(max_length=16)
+    path: str = Field(max_length=500)
+    sha256: str = Field(max_length=64)
+    size: int = Field(sa_type=BigInteger)
+    uploaded_by: UUID = Field(foreign_key="users.id")
+    created_at: datetime = Field(
+        default_factory=_utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    )
+
+
+class ImpactFlag(SQLModel, table=True):
+    __tablename__ = "impact_flags"
+    __table_args__ = (
+        UniqueConstraint("project_id", "code", name="uq_impact_flags_project_code"),
+        UniqueConstraint(
+            "source_kind",
+            "source_id",
+            "source_version",
+            "entity_kind",
+            "entity_id",
+            name="uq_impact_flags_source_entity",
+        ),
+        CheckConstraint("source_kind IN ('feedback', 'revision')", name="ck_impact_flags_source"),
+        CheckConstraint(
+            "entity_kind IN ('prd_item', 'ui_spec', 'system_design', 'dev_task', 'test_case')",
+            name="ck_impact_flags_entity_kind",
+        ),
+        CheckConstraint(
+            "resolution IN ('no_code_change', 'linked_tasks')", name="ck_impact_flags_resolution"
+        ),
+        CheckConstraint(
+            "(acked_at IS NULL) = (resolution IS NULL)", name="ck_impact_flags_acked_resolution"
+        ),
+        CheckConstraint(
+            "resolution IS DISTINCT FROM 'no_code_change' "
+            "OR (resolution_reason IS NOT NULL AND btrim(resolution_reason) <> '')",
+            name="ck_impact_flags_reason",
+        ),
+        Index("ix_impact_flags_entity", "entity_kind", "entity_id"),
+    )
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    project_id: UUID = Field(foreign_key="projects.id", index=True)
+    code: str = Field(max_length=32)
+    source_kind: str = Field(max_length=16)
+    # TestFeedback id, or the id of the PRD item or UI spec that was revised.
+    source_id: UUID
+    source_version: int
+    entity_kind: str = Field(max_length=32)
+    entity_id: UUID
+    reason: str = Field(sa_column=Column(Text, nullable=False))
+    resolution: str | None = Field(default=None, max_length=16)
+    resolution_reason: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    # Null on an acknowledged flag means the service closed it, not a person.
+    acked_by: UUID | None = Field(default=None, foreign_key="users.id")
+    acked_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    created_at: datetime = Field(
+        default_factory=_utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    )
+
+
+class ImpactFlagTask(SQLModel, table=True):
+    __tablename__ = "impact_flag_tasks"
+
+    impact_flag_id: UUID = Field(foreign_key="impact_flags.id", primary_key=True)
+    dev_task_id: UUID = Field(foreign_key="dev_tasks.id", primary_key=True)

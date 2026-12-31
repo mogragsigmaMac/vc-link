@@ -6,13 +6,16 @@ import base64
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, Header, Query, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from sqlmodel import Session
 
 from vcl.adapters.api.deps import get_principal, get_session
-from vcl.adapters.api.errors import domain_error_handler
+from vcl.adapters.api.errors import domain_error_handler, request_validation_handler
+from vcl.adapters.api.qa import router as qa_router
 from vcl.adapters.api.schemas import (
     ArtifactUpsertRequest,
     BuildRegisterRequest,
+    ErrorResponse,
     HealthResponse,
     KeyIssueRequest,
     KeyRevokeRequest,
@@ -71,11 +74,17 @@ mcp_app.add_middleware(McpAuthMiddleware)
 
 app = FastAPI(
     title="VC Link",
-    version="0.2.0",
-    description="VC Link Phase 1 API: identity, RBAC, and the traceability chain.",
+    version="0.3.0",
+    description=(
+        "VC Link API: identity, RBAC, the traceability chain, and the QA loop of "
+        "test runs, evidence, feedback, and impact flags."
+    ),
     lifespan=mcp_app.lifespan,
+    responses={422: {"model": ErrorResponse, "description": "Validation Error"}},
 )
 app.add_exception_handler(DomainError, domain_error_handler)
+app.add_exception_handler(RequestValidationError, request_validation_handler)
+app.include_router(qa_router)
 
 
 def _principal(request: Request, session: Session, *, audit_action: str | None = None) -> Any:
@@ -83,7 +92,7 @@ def _principal(request: Request, session: Session, *, audit_action: str | None =
 
 
 @app.get("/health", response_model=HealthResponse, tags=["health"])
-def health(session: Session = Depends(get_session)) -> HealthResponse:
+def health(session: Session = Depends(get_session, scope="function")) -> HealthResponse:
     payload = check_health(session)
     return HealthResponse(
         status=str(payload["status"]),
@@ -95,7 +104,7 @@ def health(session: Session = Depends(get_session)) -> HealthResponse:
 @app.get("/api/v1/auth/whoami", response_model=PrincipalOut, tags=["auth"])
 def whoami(
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
     authorization: str | None = Header(default=None),
 ) -> PrincipalOut:
     del authorization
@@ -108,7 +117,7 @@ def login(
     body: LoginRequest,
     request: Request,
     response: Response,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> LoginResponse:
     result = login_with_api_key(session, body.api_key)
     secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
@@ -132,7 +141,7 @@ def login(
 def logout(
     request: Request,
     response: Response,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, str]:
     logout_session(session, request.cookies.get(SESSION_COOKIE))
     response.delete_cookie(SESSION_COOKIE, path="/")
@@ -142,14 +151,16 @@ def logout(
 @app.get("/api/v1/projects", tags=["projects"])
 def api_list_projects(
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     principal = _principal(request, session)
     return {"projects": list_projects(session, principal)}
 
 
 @app.get("/api/v1/inbox", tags=["inbox"])
-def api_inbox(request: Request, session: Session = Depends(get_session)) -> dict[str, Any]:
+def api_inbox(
+    request: Request, session: Session = Depends(get_session, scope="function")
+) -> dict[str, Any]:
     return my_inbox(session, _principal(request, session))
 
 
@@ -157,7 +168,7 @@ def api_inbox(request: Request, session: Session = Depends(get_session)) -> dict
 def api_create_project(
     body: ProjectCreateRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, str]:
     return create_project(session, _principal(request, session), key=body.key, name=body.name)
 
@@ -166,7 +177,7 @@ def api_create_project(
 def api_archive_project(
     body: ProjectArchiveRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, object]:
     return archive_project(
         session,
@@ -180,7 +191,7 @@ def api_archive_project(
 def api_add_member(
     body: MemberAddRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, str]:
     return add_member(
         session,
@@ -195,7 +206,7 @@ def api_add_member(
 def api_list_members(
     request: Request,
     project: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return {"members": list_members(session, _principal(request, session), project_key=project)}
 
@@ -204,7 +215,7 @@ def api_list_members(
 def api_disable_user(
     body: UserDisableRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, str]:
     return disable_user(session, _principal(request, session), user_name=body.user)
 
@@ -213,7 +224,7 @@ def api_disable_user(
 def api_issue_key(
     body: KeyIssueRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, str | None]:
     return issue_user_key(
         session,
@@ -227,7 +238,7 @@ def api_issue_key(
 @app.get("/api/v1/admin/keys", tags=["admin"])
 def api_list_keys(
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
     user: str | None = None,
 ) -> dict[str, Any]:
     return {"keys": list_keys(session, _principal(request, session), user_name=user)}
@@ -237,7 +248,7 @@ def api_list_keys(
 def api_revoke_key(
     body: KeyRevokeRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, object]:
     return revoke_key(
         session,
@@ -271,7 +282,7 @@ def _upsert_route(
 def api_upsert_requirement(
     body: ArtifactUpsertRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return _upsert_route("raw_requirement", body, request, session)
 
@@ -280,7 +291,7 @@ def api_upsert_requirement(
 def api_upsert_prd(
     body: ArtifactUpsertRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return _upsert_route("prd_item", body, request, session)
 
@@ -289,7 +300,7 @@ def api_upsert_prd(
 def api_upsert_ui_spec(
     body: ArtifactUpsertRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return _upsert_route("ui_spec", body, request, session)
 
@@ -298,7 +309,7 @@ def api_upsert_ui_spec(
 def api_upsert_design(
     body: ArtifactUpsertRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return _upsert_route("system_design", body, request, session)
 
@@ -307,7 +318,7 @@ def api_upsert_design(
 def api_upsert_task(
     body: ArtifactUpsertRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return _upsert_route("dev_task", body, request, session)
 
@@ -316,7 +327,7 @@ def api_upsert_task(
 def api_upsert_test_case(
     body: ArtifactUpsertRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return _upsert_route("test_case", body, request, session)
 
@@ -326,7 +337,7 @@ def api_get_artifact(
     request: Request,
     project: str,
     ref: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
     kind: str | None = None,
 ) -> dict[str, Any]:
     return get_artifact(
@@ -342,7 +353,7 @@ def api_get_artifact(
 def api_resolve_ref(
     body: ResolveRefRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     intent = RefIntent.WRITE if body.intent == "write" else RefIntent.READ
     resolved = resolve_ref(
@@ -360,7 +371,7 @@ def api_resolve_ref(
 def api_search(
     body: SearchRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return {
         "items": search_items(
@@ -381,7 +392,7 @@ def api_revision_diff(
     ref: str,
     from_version: int = Query(..., alias="from_version"),
     to_version: int = Query(..., alias="to_version"),
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
     kind: str | None = None,
 ) -> dict[str, Any]:
     return get_revision_diff(
@@ -399,7 +410,7 @@ def api_revision_diff(
 def api_link_trace(
     body: TraceLinkRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return link_trace(
         session,
@@ -417,7 +428,7 @@ def api_link_trace(
 def api_unlink_trace(
     body: TraceLinkRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return unlink_trace(
         session,
@@ -437,7 +448,7 @@ def api_trace_chain(
     request: Request,
     project: str,
     ref: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
     kind: str | None = None,
 ) -> dict[str, Any]:
     return get_trace_chain(
@@ -454,7 +465,7 @@ def api_get_ui_spec(
     request: Request,
     project: str,
     ref: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return get_ui_spec(session, _principal(request, session), project_key=project, ref=ref)
 
@@ -462,7 +473,7 @@ def api_get_ui_spec(
 @app.post("/api/v1/ui-specs/images", tags=["artifacts"])
 async def api_upload_ui_spec_image(
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
     project: str = Form(...),
     ref: str = Form(...),
     caption: str = Form(""),
@@ -485,7 +496,7 @@ async def api_upload_ui_spec_image(
 def api_upload_ui_spec_image_mcp(
     body: McpImageUploadRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     content = base64.b64decode(body.content_base64)
     return upload_ui_spec_image(
@@ -505,7 +516,7 @@ def api_task_context(
     request: Request,
     project: str,
     ref: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return get_task_context(
         session,
@@ -519,7 +530,7 @@ def api_task_context(
 def api_register_build(
     body: BuildRegisterRequest,
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return register_build(
         session,
@@ -536,7 +547,7 @@ def api_register_build(
 def api_list_builds(
     request: Request,
     project: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, Any]:
     return list_builds(session, _principal(request, session), project_key=project)
 
