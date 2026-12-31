@@ -1,4 +1,4 @@
-"""Create and revise Phase 1 traceability artifacts with optimistic locking."""
+"""Create and revise traceability artifacts with optimistic locking."""
 
 from __future__ import annotations
 
@@ -8,23 +8,26 @@ from uuid import UUID
 from sqlmodel import Session, col, select
 
 from vcl.db.models import (
-    CodeCounter,
     DevTask,
     PrdItem,
     RawRequirement,
     SystemDesign,
     TestCase,
+    TestRun,
     UiSpec,
     User,
 )
-from vcl.domain.artifacts import ARTIFACTS, format_code
+from vcl.domain.artifacts import ARTIFACTS
 from vcl.domain.clock import utcnow
 from vcl.domain.enums import (
+    Channel,
     DevTaskOrigin,
     EntityKind,
+    ImpactSource,
     RefIntent,
     SystemDesignKind,
     TestCaseResult,
+    TraceRel,
     UserStatus,
 )
 from vcl.domain.errors import DomainError, ErrorCode
@@ -32,6 +35,10 @@ from vcl.domain.principal import Principal
 from vcl.domain.rbac import Operation, can_write_kind, require_operation, require_write_kind
 from vcl.services.access import require_project
 from vcl.services.audit import record_audit
+from vcl.services.codes import next_code
+from vcl.services.impact import raise_flags
+from vcl.services.links import ensure_link
+from vcl.services.locking import lock_row
 from vcl.services.refs import load_entity, resolve_ref
 from vcl.services.revisions import append_revision, current_body
 
@@ -61,6 +68,7 @@ def get_artifact(
         ref=ref,
         kind=kind,
         intent=RefIntent.READ,
+        allowed=ARTIFACTS,
     )
     entity = load_entity(session, resolved.candidate.kind, UUID(resolved.candidate.entity_id))
     payload = serialize_artifact(session, resolved.candidate.kind, entity)
@@ -98,7 +106,7 @@ def upsert_test_case(session: Session, principal: Principal, **fields: Any) -> d
         raise DomainError(
             ErrorCode.INVALID_STATE,
             "cannot set last_result to passed without a TestRun",
-            hint="Submit a TestRun in Phase 2. Direct passed writes are rejected.",
+            hint="Run the case, then use vcl test-run submit with passed and evidence.",
         )
     return _upsert(session, principal, EntityKind.TEST_CASE, fields)
 
@@ -135,6 +143,8 @@ def serialize_artifact(session: Session, kind: EntityKind, entity: Any) -> dict[
         payload["expected_md"] = entity.expected_md
         payload["last_result"] = entity.last_result
         payload["last_run_id"] = str(entity.last_run_id) if entity.last_run_id else None
+        run = session.get(TestRun, entity.last_run_id) if entity.last_run_id else None
+        payload["last_run"] = run.code if run is not None else None
     return payload
 
 
@@ -157,7 +167,8 @@ def _upsert(
             kind=kind.value,
             intent=RefIntent.WRITE,
         )
-        entity = load_entity(session, kind, UUID(resolved.candidate.entity_id))
+        # Held until commit, so two edits based on the same version cannot both succeed.
+        entity = lock_row(session, _MODELS[kind], UUID(resolved.candidate.entity_id))
         expected = fields.get("expected_version")
         if expected is None:
             raise DomainError(
@@ -193,6 +204,18 @@ def _upsert(
             change_note=str(fields.get("change_note") or ""),
         )
         _audit(session, principal, project.id, kind, entity, "update")
+        if kind in {EntityKind.PRD_ITEM, EntityKind.UI_SPEC}:
+            raise_flags(
+                session,
+                principal,
+                project.id,
+                source=ImpactSource.REVISION,
+                source_id=entity.id,
+                source_version=entity.version,
+                roots=[(kind, entity.id)],
+                reason=f"{entity.code} {entity.title} changed to version {entity.version}",
+            )
+        _link_addressed(session, principal, project.key, project.id, kind, entity, fields)
         payload = serialize_artifact(session, kind, entity)
         payload["resolved"] = resolved.metadata()
         return payload
@@ -215,6 +238,7 @@ def _upsert(
         change_note=str(fields.get("change_note") or "created"),
     )
     _audit(session, principal, project.id, kind, entity, "create")
+    _link_addressed(session, principal, project.key, project.id, kind, entity, fields)
     payload = serialize_artifact(session, kind, entity)
     payload["resolved"] = {
         "ref": entity.code,
@@ -226,6 +250,50 @@ def _upsert(
     return payload
 
 
+def _link_addressed(
+    session: Session,
+    principal: Principal,
+    project_key: str,
+    project_id: UUID,
+    kind: EntityKind,
+    entity: Any,
+    fields: dict[str, Any],
+) -> None:
+    """Link a task to the feedback it fixes, when the caller names one."""
+    ref = fields.get("addresses")
+    if kind != EntityKind.DEV_TASK or not ref:
+        return
+    resolved = resolve_ref(
+        session,
+        principal,
+        project_key=project_key,
+        ref=str(ref),
+        kind=EntityKind.TEST_FEEDBACK.value,
+        intent=RefIntent.WRITE,
+    )
+    feedback_id = UUID(resolved.candidate.entity_id)
+    link, created = ensure_link(
+        session,
+        principal,
+        project_id,
+        (kind, entity.id),
+        (EntityKind.TEST_FEEDBACK, feedback_id),
+        TraceRel.ADDRESSES,
+    )
+    if created:
+        record_audit(
+            session,
+            channel=Channel(principal.channel.value),
+            action="trace.link",
+            summary=f"linked {entity.code} -addresses-> {resolved.candidate.code}",
+            actor_user_id=principal.user.id,
+            api_key_id=principal.key_id,
+            project_id=project_id,
+            target_kind="trace_link",
+            target_id=str(link.id),
+        )
+
+
 def _create_entity(
     session: Session,
     principal: Principal,
@@ -234,7 +302,7 @@ def _create_entity(
     title: str,
     fields: dict[str, Any],
 ) -> Any:
-    code = _next_code(session, project_id, kind)
+    code = next_code(session, project_id, kind)
     status = _status_or_default(kind, fields.get("status"))
     created_by = principal.user.id
     if kind == EntityKind.RAW_REQUIREMENT:
@@ -313,7 +381,7 @@ def _create_entity(
         if origin == DevTaskOrigin.FEEDBACK.value:
             raise DomainError(
                 ErrorCode.INVALID_STATE,
-                "feedback-origin tasks are created by Phase 2 routing",
+                "feedback-origin tasks are created when feedback is routed as code_impl",
             )
         return DevTask(
             project_id=project_id,
@@ -419,24 +487,6 @@ def _status_or_default(kind: EntityKind, status: Any) -> str:
     return value
 
 
-def _next_code(session: Session, project_id: UUID, kind: EntityKind) -> str:
-    counter = session.exec(
-        select(CodeCounter).where(
-            CodeCounter.project_id == project_id,
-            CodeCounter.entity_kind == kind.value,
-        )
-    ).first()
-    if counter is None:
-        counter = CodeCounter(project_id=project_id, entity_kind=kind.value, next_value=1)
-        session.add(counter)
-        session.flush()
-    sequence = counter.next_value
-    counter.next_value = sequence + 1
-    session.add(counter)
-    session.flush()
-    return format_code(kind, sequence)
-
-
 def _assignee_id(session: Session, assignee: Any) -> UUID | None:
     if assignee is None or str(assignee).strip() == "":
         return None
@@ -456,8 +506,6 @@ def _audit(
     entity: Any,
     verb: str,
 ) -> None:
-    from vcl.domain.enums import Channel
-
     record_audit(
         session,
         channel=Channel(principal.channel.value),
