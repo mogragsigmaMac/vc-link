@@ -1,15 +1,9 @@
 #!/usr/bin/env bash
-# Stop VC Link API. Uses systemd when available; otherwise local PID mode.
+# Stop VC Link. Under systemd only the API stops, because Nginx may serve other sites.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PID_FILE="${ROOT}/.run/vc-link-api.pid"
-
-use_systemd() {
-  command -v systemctl >/dev/null 2>&1 || return 1
-  [[ "$(ps -p 1 -o comm= | tr -d ' ')" == "systemd" ]] || return 1
-  systemctl cat vc-link-api.service >/dev/null 2>&1
-}
+# shellcheck source=deploy/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 if use_systemd; then
   sudo systemctl stop vc-link-api.service
@@ -17,29 +11,10 @@ if use_systemd; then
   exit 0
 fi
 
+stop_pid_file "$WEB_PID_FILE"
 if [[ ! -f "$PID_FILE" ]]; then
   echo "status: already-stopped"
   exit 0
 fi
-
-pid="$(cat "$PID_FILE")"
-if [[ -n "$pid" ]] && kill -0 "$pid" >/dev/null 2>&1; then
-  kill "$pid" >/dev/null 2>&1 || true
-  for _ in $(seq 1 50); do
-    if ! kill -0 "$pid" >/dev/null 2>&1; then
-      break
-    fi
-    sleep 0.1
-  done
-  if kill -0 "$pid" >/dev/null 2>&1; then
-    kill -9 "$pid" >/dev/null 2>&1 || true
-  fi
-fi
-
-# uvicorn --workers 1 may leave a child; reap any leftover listener on the pid.
-if [[ -n "$pid" ]]; then
-  pkill -P "$pid" >/dev/null 2>&1 || true
-fi
-
-rm -f "$PID_FILE"
+stop_pid_file "$PID_FILE"
 echo "status: stopped"
