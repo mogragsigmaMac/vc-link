@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from sqlmodel import Session
 
 from vcl.db.models import WebSession
+from vcl.db.session import session_scope
 from vcl.db.settings import get_settings
 from vcl.domain.clock import utcnow
 from vcl.domain.enums import Channel, KeyChannel
@@ -38,13 +39,15 @@ def login_with_api_key(session: Session, raw_key: str) -> LoginResult:
             audit_action=None,
         )
     except DomainError as exc:
-        record_audit(
-            session,
-            channel=Channel.WEB,
-            action="auth.login_failed",
-            summary=f"login failed: {exc.code.value}",
-        )
-        session.flush()
+        # Free the request's connection first: holding two per login can exhaust the pool.
+        session.rollback()
+        with session_scope() as audit_session:
+            record_audit(
+                audit_session,
+                channel=Channel.WEB,
+                action="auth.login_failed",
+                summary=f"login failed: {exc.code.value}",
+            )
         raise
 
     token = secrets.token_urlsafe(32)
