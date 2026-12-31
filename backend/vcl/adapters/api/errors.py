@@ -12,10 +12,18 @@ _STATUS = {
     ErrorCode.KEY_EXPIRED: 401,
     ErrorCode.USER_DISABLED: 403,
     ErrorCode.FORBIDDEN: 403,
+    ErrorCode.CSRF_REJECTED: 403,
     ErrorCode.NOT_FOUND: 404,
     ErrorCode.CONFLICT: 409,
     ErrorCode.BOOTSTRAP_REFUSED: 409,
+    ErrorCode.VERSION_CONFLICT: 409,
+    ErrorCode.AMBIGUOUS_REF: 409,
+    ErrorCode.LAST_ADMIN_KEY: 409,
+    ErrorCode.LAST_ADMIN: 409,
+    ErrorCode.INVALID_STATE: 409,
+    ErrorCode.PROJECT_ARCHIVED: 409,
     ErrorCode.VALIDATION_ERROR: 422,
+    ErrorCode.PAYLOAD_TOO_LARGE: 413,
     ErrorCode.DATABASE_UNAVAILABLE: 503,
 }
 
@@ -23,13 +31,7 @@ _STATUS = {
 def domain_error_response(error: DomainError) -> JSONResponse:
     return JSONResponse(
         status_code=_STATUS.get(error.code, 400),
-        content={
-            "error": {
-                "code": error.code.value,
-                "message": error.message,
-                "hint": error.hint,
-            }
-        },
+        content={"error": error.to_error_body()},
     )
 
 

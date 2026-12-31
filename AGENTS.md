@@ -4,8 +4,8 @@ VC Link is an internal multi-project workbench. One Python core serves three ent
 
 ## Scope
 
-- Current delivery is Phase 0: skeleton, identity tables, bootstrap/reset-key, health, whoami, deploy scripts, and `make verify`.
-- Do not add RawRequirement, PRD, UISpec, SystemDesign, DevTask, TestCase, TestRun, TestFeedback, TraceLink, or ImpactFlag CRUD until the matching later phase.
+- Current delivery is Phase 1: identity, 4-role RBAC, web sessions, `vcl admin`, traceability entities, revisions/diff, TraceLink, `ref` dual matching, builds, and `my_inbox`.
+- Do not add TestRun, TestRunResult, Evidence, TestFeedback, ImpactFlag, or Vue business pages until the matching later phase.
 
 ## Hard constraints
 

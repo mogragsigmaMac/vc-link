@@ -20,6 +20,17 @@ from vcl.db.settings import get_settings
 BACKEND = Path(__file__).resolve().parents[1]
 
 TABLES = (
+    "trace_links",
+    "revisions",
+    "ui_spec_images",
+    "ui_specs",
+    "prd_items",
+    "raw_requirements",
+    "system_designs",
+    "dev_tasks",
+    "test_cases",
+    "builds",
+    "code_counters",
     "audit_events",
     "web_sessions",
     "api_keys",
@@ -34,6 +45,7 @@ def pytest_configure() -> None:
         "DATABASE_URL",
         "postgresql+psycopg://vcl:vcl@127.0.0.1:5432/vcl",
     )
+    os.environ.setdefault("VCL_DATA_DIR", str(BACKEND / ".tmp-data"))
     get_settings.cache_clear()
     reset_engine()
 

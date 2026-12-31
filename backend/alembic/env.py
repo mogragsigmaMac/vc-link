@@ -6,7 +6,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 from sqlmodel import SQLModel
 
-from vcl.db.models import ApiKey, AuditEvent, Project, ProjectMember, User, WebSession
+from vcl.db import models as db_models
 from vcl.db.settings import get_settings
 
 config = context.config
@@ -14,7 +14,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 target_metadata = SQLModel.metadata
-_ = (ApiKey, AuditEvent, Project, ProjectMember, User, WebSession)
+_ = db_models
 
 
 def get_url() -> str:

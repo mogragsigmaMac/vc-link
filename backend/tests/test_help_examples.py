@@ -46,6 +46,23 @@ def test_vcl_help_examples_are_separate_lines() -> None:
         ],
     )
 
+    admin_create = _run(["uv", "run", "vcl", "admin", "project", "create", "--help"])
+    assert admin_create.returncode == 0, admin_create.stderr
+    _assert_examples_on_own_lines(
+        admin_create.stdout,
+        ['vcl admin project create --key VCL --name "VC Link" --json'],
+    )
+
+    key_revoke = _run(["uv", "run", "vcl", "admin", "key", "revoke", "--help"])
+    assert key_revoke.returncode == 0, key_revoke.stderr
+    _assert_examples_on_own_lines(
+        key_revoke.stdout,
+        [
+            "vcl admin key revoke --prefix a1b2c3d4 --dry-run --json",
+            "vcl admin key revoke --prefix a1b2c3d4 --json",
+        ],
+    )
+
     whoami = _run(["uv", "run", "vcl", "auth", "whoami", "--help"])
     assert whoami.returncode == 0, whoami.stderr
     _assert_examples_on_own_lines(
