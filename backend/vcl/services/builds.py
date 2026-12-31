@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from sqlmodel import Session, col, select
 
@@ -39,6 +40,17 @@ def register_build(
             existing.is_baseline = True
             session.add(existing)
             session.flush()
+            record_audit(
+                session,
+                channel=Channel(principal.channel.value),
+                action="build.set_baseline",
+                summary=f"set baseline to build {cleaned}",
+                actor_user_id=principal.user.id,
+                api_key_id=principal.key_id,
+                project_id=project.id,
+                target_kind="build",
+                target_id=str(existing.id),
+            )
         payload = _serialize(existing, project.key)
         payload["created"] = False
         payload["resolved"] = {"ref": cleaned, "build_ref": existing.build_ref, "match": "code"}
@@ -87,6 +99,34 @@ def list_builds(
     items = [_serialize(row, project.key) for row in rows]
     baseline = next((item for item in items if item["is_baseline"]), None)
     return {"project": project.key, "builds": items, "baseline": baseline}
+
+
+def require_build(session: Session, project_id: UUID, build_ref: str) -> Build:
+    row = session.exec(
+        select(Build).where(Build.project_id == project_id, Build.build_ref == build_ref.strip())
+    ).first()
+    if row is None:
+        raise DomainError(
+            ErrorCode.NOT_FOUND,
+            f'build "{build_ref.strip()}" is not registered in this project',
+            hint="A dev registers it with vcl build register --project VCL --build-ref <ref>.",
+            details={"ref": build_ref.strip()},
+        )
+    return row
+
+
+def baseline_for(session: Session, project_id: UUID, baseline_ref: str | None) -> Build | None:
+    """The named baseline, else the project's current one, else None before any exists."""
+    if baseline_ref is not None:
+        return require_build(session, project_id, baseline_ref)
+    return session.exec(
+        select(Build).where(Build.project_id == project_id, col(Build.is_baseline).is_(True))
+    ).first()
+
+
+def build_ref_of(session: Session, build_id: UUID | None) -> str | None:
+    row = session.get(Build, build_id) if build_id is not None else None
+    return row.build_ref if row is not None else None
 
 
 def _clear_baseline(session: Session, project_id: object) -> None:
