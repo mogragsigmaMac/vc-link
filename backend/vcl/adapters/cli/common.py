@@ -121,7 +121,7 @@ def read_json_object(path: str, example: str, *, json_output: bool) -> dict[str,
         fail(exc, json_output=json_output)
     except json.JSONDecodeError as exc:
         fail_usage(
-            f"{path} is not valid JSON: line {exc.lineno}, {exc.msg}.",
+            f"{'stdin' if path == '-' else path} is not valid JSON: line {exc.lineno}, {exc.msg}.",
             example,
             json_output=json_output,
         )

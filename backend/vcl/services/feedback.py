@@ -193,11 +193,17 @@ def triage_test_feedback(
 
     if isinstance(decision, MarkDuplicate):
         original = _duplicate_target(session, principal, project, feedback, decision)
+        _undo_routing(session, principal, feedback, f"{feedback.code} is a duplicate")
         feedback.duplicate_of_id = original.id
-        _close(session, principal, feedback, FeedbackStatus.DUPLICATE, f"of {original.code}")
+        _set_status(session, feedback, FeedbackStatus.DUPLICATE)
+        summary = f"marked {feedback.code} a duplicate of {original.code}"
+        _audit(session, principal, feedback, "triage", summary)
     elif isinstance(decision, Reject):
+        _undo_routing(session, principal, feedback, f"{feedback.code} was rejected")
         feedback.reject_reason = decision.reason
-        _close(session, principal, feedback, FeedbackStatus.REJECTED, decision.reason)
+        _set_status(session, feedback, FeedbackStatus.REJECTED)
+        summary = f"rejected {feedback.code}: {decision.reason}"
+        _audit(session, principal, feedback, "triage", summary)
     else:
         targets = _resolve_targets(session, principal, project, decision)
         if _is_routed_to(session, feedback, decision.category, targets):
@@ -625,20 +631,6 @@ def _undo_routing(
     task = _generated_task(session, feedback)
     if task is not None and task.status == DevTaskStatus.TODO.value:
         _set_task_status(session, principal, task, DevTaskStatus.CANCELLED, reason)
-
-
-def _close(
-    session: Session,
-    principal: Principal,
-    feedback: TestFeedback,
-    status: FeedbackStatus,
-    detail: str,
-) -> None:
-    _undo_routing(session, principal, feedback, f"{feedback.code} was marked {status.value}")
-    _set_status(session, feedback, status)
-    _audit(
-        session, principal, feedback, "triage", f"marked {feedback.code} {status.value}: {detail}"
-    )
 
 
 def _set_status(session: Session, feedback: TestFeedback, status: FeedbackStatus) -> None:

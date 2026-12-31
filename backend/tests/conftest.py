@@ -13,6 +13,7 @@ import httpx
 import pytest
 from sqlalchemy import text
 from sqlmodel import Session
+from tests.qa_team import QaTeam
 
 from vcl.db.session import get_engine, reset_engine
 from vcl.db.settings import get_settings
@@ -75,6 +76,20 @@ def clean_tables(migrated_database: None) -> Iterator[None]:
     yield
     with engine.begin() as connection:
         connection.execute(text(f"TRUNCATE {', '.join(TABLES)} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture(autouse=True)
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Uploads go to a directory of their own, here and in the live_server process."""
+    monkeypatch.setenv("VCL_DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    yield tmp_path / "data"
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def qa_team(session: Session) -> QaTeam:
+    return QaTeam(session)
 
 
 @pytest.fixture
