@@ -6,6 +6,11 @@ export const TARGET_KINDS: Record<RoutedCategory, ArtifactKind[]> = {
   code_impl: ["system_design", "dev_task"],
 };
 
+export const TARGET_LABEL: Record<RoutedCategory, string> = {
+  prd_design: "需要修订的条目",
+  code_impl: "受影响的设计或任务",
+};
+
 /** Both ways out of triage, named by where the work goes next. */
 export const ROUTES: { category: RoutedCategory; title: string; effect: string }[] = [
   {

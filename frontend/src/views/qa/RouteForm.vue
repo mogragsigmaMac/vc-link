@@ -4,7 +4,7 @@ import { computed, ref } from "vue";
 import type { RoutedCategory } from "../../api/types";
 import FormField from "../../components/FormField.vue";
 import RefSelect from "../../components/RefSelect.vue";
-import { ROUTES, TARGET_KINDS } from "./routing";
+import { ROUTES, TARGET_KINDS, TARGET_LABEL } from "./routing";
 
 defineProps<{ project: string; busy: boolean; cancellable: boolean }>();
 const emit = defineEmits<{
@@ -15,7 +15,9 @@ const category = ref<RoutedCategory | null>(null);
 const targets = ref<string[]>([]);
 const attempted = ref(false);
 const targetError = computed(() =>
-  attempted.value && targets.value.length === 0 ? "请选择需要修订的条目。" : null,
+  attempted.value && category.value !== null && targets.value.length === 0
+    ? `请选择${TARGET_LABEL[category.value]}。`
+    : null,
 );
 
 function choose(next: RoutedCategory): void {
@@ -55,7 +57,7 @@ function submit(): void {
     <FormField
       v-if="category !== null"
       v-slot="{ id }"
-      label="需要修订的条目"
+      :label="TARGET_LABEL[category]"
       required
       :error="targetError"
     >
