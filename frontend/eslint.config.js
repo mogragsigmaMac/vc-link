@@ -4,7 +4,7 @@ import tseslint from "typescript-eslint";
 import vueParser from "vue-eslint-parser";
 
 export default [
-  { ignores: ["dist/**", "src/api/schema.d.ts"] },
+  { ignores: ["dist/**", "e2e-report/**", "e2e-results/**", "src/api/schema.d.ts"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...pluginVue.configs["flat/recommended"],
