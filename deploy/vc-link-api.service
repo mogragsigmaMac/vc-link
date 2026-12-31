@@ -1,0 +1,19 @@
+[Unit]
+Description=VC Link API and MCP server
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=vc-link
+Group=vc-link
+WorkingDirectory=/opt/vc-link/backend
+EnvironmentFile=/etc/vc-link/vc-link.env
+ExecStart=/opt/vc-link/backend/.venv/bin/uvicorn vcl.adapters.api.app:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

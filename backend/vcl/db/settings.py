@@ -1,0 +1,26 @@
+"""Runtime configuration loaded from environment variables."""
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    database_url: str = Field(
+        default="postgresql+psycopg://vcl:vcl@127.0.0.1:5432/vcl",
+        validation_alias="DATABASE_URL",
+    )
+    api_host: str = Field(default="127.0.0.1", validation_alias="VCL_API_HOST")
+    api_port: int = Field(default=8000, validation_alias="VCL_API_PORT")
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()
