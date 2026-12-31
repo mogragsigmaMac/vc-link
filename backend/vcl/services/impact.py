@@ -184,6 +184,7 @@ def list_impacted_items(
     project_key: str,
     role: str | None = None,
     mine: bool = False,
+    include_acknowledged: bool = False,
 ) -> dict[str, Any]:
     require_operation(principal, Operation.READ_PROJECT)
     project = require_project(session, principal, project_key)
@@ -192,17 +193,25 @@ def list_impacted_items(
         conditions.append(_owned_by(_parse_role(role)))
     if mine:
         conditions.append(inbox_condition(principal))
-    flags = open_flags(session, project.id, *conditions)
-    return {"project": project.key, "impact_flags": flags}
+    find = _flags if include_acknowledged else open_flags
+    return {"project": project.key, "impact_flags": find(session, project.id, *conditions)}
 
 
 def open_flags(
     session: Session, project_id: UUID, *conditions: ColumnElement[bool]
 ) -> list[dict[str, Any]]:
+    return _flags(session, project_id, col(ImpactFlag.acked_at).is_(None), *conditions)
+
+
+def _flags(
+    session: Session, project_id: UUID, *conditions: ColumnElement[bool]
+) -> list[dict[str, Any]]:
     rows = session.exec(
         select(ImpactFlag)
-        .where(ImpactFlag.project_id == project_id, col(ImpactFlag.acked_at).is_(None), *conditions)
-        .order_by(col(ImpactFlag.created_at), col(ImpactFlag.code))
+        .where(ImpactFlag.project_id == project_id, *conditions)
+        .order_by(
+            col(ImpactFlag.acked_at).is_not(None), col(ImpactFlag.created_at), col(ImpactFlag.code)
+        )
     ).all()
     return [serialize_flag(session, row) for row in rows]
 

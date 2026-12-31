@@ -136,6 +136,25 @@ def get_evidence(
     return serialize_evidence(session, row) | {"resolved": resolved}
 
 
+def list_unattached_evidence(
+    session: Session, principal: Principal, *, project_key: str
+) -> dict[str, Any]:
+    """Uploads no run or feedback has claimed yet, newest first."""
+    require_operation(principal, Operation.READ_REPORTS)
+    project = require_project(session, principal, project_key)
+    rows = session.exec(
+        select(Evidence)
+        .where(
+            Evidence.project_id == project.id,
+            col(Evidence.test_run_id).is_(None),
+            col(Evidence.test_run_result_id).is_(None),
+            col(Evidence.feedback_id).is_(None),
+        )
+        .order_by(col(Evidence.created_at).desc())
+    ).all()
+    return {"project": project.key, "evidence": [serialize_evidence(session, row) for row in rows]}
+
+
 def open_evidence(
     session: Session, principal: Principal, *, project_key: str, ref: str
 ) -> EvidenceFile:

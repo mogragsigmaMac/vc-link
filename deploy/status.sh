@@ -1,36 +1,31 @@
 #!/usr/bin/env bash
-# Report VC Link API status.
+# Report whether the VC Link API and web server are up. Exits 1 when the API is stopped.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PID_FILE="${ROOT}/.run/vc-link-api.pid"
-HOST="${VCL_API_HOST:-127.0.0.1}"
-PORT="${VCL_API_PORT:-8000}"
-
-use_systemd() {
-  command -v systemctl >/dev/null 2>&1 || return 1
-  [[ "$(ps -p 1 -o comm= | tr -d ' ')" == "systemd" ]] || return 1
-  systemctl cat vc-link-api.service >/dev/null 2>&1
-}
+# shellcheck source=deploy/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 if use_systemd; then
   systemctl --no-pager --full status vc-link-api.service || true
+  echo "web: nginx.service $(systemctl is-active nginx.service || true)"
   exit 0
 fi
 
-if [[ -f "$PID_FILE" ]]; then
-  pid="$(cat "$PID_FILE")"
-  if [[ -n "$pid" ]] && kill -0 "$pid" >/dev/null 2>&1; then
-    echo "status: running"
-    echo "pid: ${pid}"
-    if curl -sf "http://${HOST}:${PORT}/health" >/dev/null 2>&1; then
-      echo "health: ok"
-    else
-      echo "health: unreachable"
-    fi
-    exit 0
-  fi
+if ! pid="$(running_pid "$PID_FILE")"; then
+  echo "status: stopped"
+  exit 1
 fi
-
-echo "status: stopped"
-exit 1
+echo "status: running"
+echo "pid: ${pid}"
+if curl -sf "$HEALTH_URL" >/dev/null 2>&1; then
+  echo "health: ok"
+else
+  echo "health: unreachable"
+fi
+if ! running_pid "$WEB_PID_FILE" >/dev/null; then
+  echo "web: stopped"
+elif curl -sf "${WEB_URL}/" >/dev/null 2>&1; then
+  echo "web: ${WEB_URL}"
+else
+  echo "web: unreachable"
+fi

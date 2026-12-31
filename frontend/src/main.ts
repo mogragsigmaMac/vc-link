@@ -1,7 +1,14 @@
 import { createApp } from "vue";
-import Antd from "ant-design-vue";
-import App from "./App.vue";
 import "ant-design-vue/dist/reset.css";
-import "./styles/tokens.css";
+import "./styles/base.css";
+import App from "./App.vue";
+import { router } from "./router";
+import { watchSessionEnd } from "./state/session";
+import { applyCssVariables } from "./theme/tokens";
 
-createApp(App).use(Antd).mount("#app");
+applyCssVariables();
+watchSessionEnd(() => {
+  const { name, fullPath } = router.currentRoute.value;
+  if (name !== "login") void router.replace({ name: "login", query: { next: fullPath } });
+});
+createApp(App).use(router).mount("#app");

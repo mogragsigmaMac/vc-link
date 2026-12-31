@@ -12,7 +12,6 @@ from vcl.db.models import DevTask, Project
 from vcl.domain.enums import DevTaskStatus, EntityKind, ProjectStatus, UserRole
 from vcl.domain.principal import Principal
 from vcl.domain.rbac import Operation, require_operation
-from vcl.services.access import user_name
 from vcl.services.artifacts import serialize_artifact
 from vcl.services.feedback import awaiting, feedback_summaries
 from vcl.services.impact import inbox_condition, open_flags
@@ -71,8 +70,4 @@ def _unfinished_tasks(
     if principal.role != UserRole.ADMIN:
         conditions.append(col(DevTask.assignee_id) == principal.user.id)
     rows = session.exec(select(DevTask).where(*conditions).order_by(col(DevTask.code))).all()
-    return [
-        serialize_artifact(session, EntityKind.DEV_TASK, row)
-        | {"assignee": user_name(session, row.assignee_id)}
-        for row in rows
-    ]
+    return [serialize_artifact(session, EntityKind.DEV_TASK, row) for row in rows]

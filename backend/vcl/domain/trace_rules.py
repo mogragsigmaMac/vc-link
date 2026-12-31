@@ -51,4 +51,9 @@ def points_downstream(from_kind: EntityKind, to_kind: EntityKind) -> bool:
     chain order decides the direction. Reading only from -> to would let a reversed link hide
     a downstream item from the landing gate.
     """
-    return _CHAIN_ORDER.index(from_kind) <= _CHAIN_ORDER.index(to_kind)
+    return chain_position(from_kind) <= chain_position(to_kind)
+
+
+def chain_position(kind: EntityKind) -> int:
+    """How far downstream a kind sits on the main chain, starting at 0 for raw requirements."""
+    return _CHAIN_ORDER.index(kind)

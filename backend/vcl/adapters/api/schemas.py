@@ -1,10 +1,9 @@
 """HTTP request and response models. These feed the OpenAPI contract."""
 
-from typing import Any
-
 from pydantic import BaseModel, Field
 
-from vcl.domain.enums import VerifyResult
+from vcl.domain.enums import EntityKind, UserRole, VerifyResult
+from vcl.domain.errors import ErrorCode
 from vcl.domain.feedback import FeedbackDraft
 from vcl.domain.test_runs import RunDraft
 
@@ -18,7 +17,7 @@ class HealthResponse(BaseModel):
 class UserOut(BaseModel):
     id: str
     name: str
-    role: str
+    role: UserRole
     status: str
 
 
@@ -31,10 +30,18 @@ class ProjectOut(BaseModel):
 
 class PrincipalOut(BaseModel):
     user: UserOut
-    role: str
+    role: UserRole
     projects: list[ProjectOut]
     key_id: str
     channel: str
+
+
+class RefItem(BaseModel):
+    kind: EntityKind
+    code: str
+    title: str
+    status: str
+    updated_at: str
 
 
 class UnmetCondition(BaseModel):
@@ -44,12 +51,12 @@ class UnmetCondition(BaseModel):
 
 
 class ErrorBody(BaseModel):
-    code: str
+    code: ErrorCode
     message: str
     hint: str | None = None
     current_version: int | None = None
     ref: str | None = None
-    candidates: list[dict[str, Any]] | None = None
+    candidates: list[RefItem] | None = None
     unmet: list[UnmetCondition] | None = Field(
         default=None, description="Set with GATE_NOT_SATISFIED: every item still blocking."
     )
@@ -65,7 +72,7 @@ class LoginRequest(BaseModel):
 
 class LoginResponse(BaseModel):
     user: UserOut
-    role: str
+    role: UserRole
     expires_at: str
 
 
@@ -80,8 +87,18 @@ class MemberAddRequest(BaseModel):
     role: str
 
 
+class MemberRemoveRequest(BaseModel):
+    project: str
+    user: str
+
+
 class UserDisableRequest(BaseModel):
     user: str
+
+
+class UserRoleRequest(BaseModel):
+    user: str
+    role: str
 
 
 class KeyIssueRequest(BaseModel):
@@ -161,14 +178,6 @@ class McpImageUploadRequest(BaseModel):
     content_base64: str
     filename: str = "image.bin"
     caption: str = ""
-
-
-class RevisionDiffQuery(BaseModel):
-    project: str
-    ref: str
-    from_version: int
-    to_version: int
-    kind: str | None = None
 
 
 class TestRunSubmitRequest(RunDraft):

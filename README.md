@@ -8,12 +8,17 @@ Internal multi-project workbench for vibe-coding teams. It covers identity, 4-ro
 ./deploy/init-local-pg.sh
 cd backend && uv sync --all-groups && uv run alembic upgrade head
 uv run vcl-admin bootstrap --name "Admin"
+cd ../frontend && npm ci && npm run build
 cd ..
 ./deploy/start.sh
 curl -sf http://127.0.0.1:8000/health
 VCL_API_KEY=<printed-key> backend/.venv/bin/vcl auth whoami
 ./deploy/stop.sh
 ```
+
+Open the web workbench at http://127.0.0.1:8080 and sign in with the printed key. `start.sh` serves
+`frontend/dist` through Nginx with the production config; set `VCL_WEB_PORT` to change the port.
+While working on the frontend, `cd frontend && npm run dev` proxies the API with live reload.
 
 ## QA loop
 
@@ -38,6 +43,11 @@ Run any command with `--help` for its input format. Evidence files are stored un
 
 ```bash
 make verify
+make e2e
 ```
+
+`make verify` checks both halves and builds the frontend. `make e2e` runs real-browser smoke tests
+against a throwaway database. It needs Nginx, and Chromium from
+`cd frontend && npx playwright install --with-deps chromium`.
 
 No Docker. The API runs with `uvicorn --workers 1`. See `AGENTS.md` for agent constraints.

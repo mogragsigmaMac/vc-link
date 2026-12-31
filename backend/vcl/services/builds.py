@@ -12,7 +12,7 @@ from vcl.domain.enums import Channel
 from vcl.domain.errors import DomainError, ErrorCode
 from vcl.domain.principal import Principal
 from vcl.domain.rbac import Operation, require_operation
-from vcl.services.access import require_project
+from vcl.services.access import require_project, user_name
 from vcl.services.audit import record_audit
 
 
@@ -51,7 +51,7 @@ def register_build(
                 target_kind="build",
                 target_id=str(existing.id),
             )
-        payload = _serialize(existing, project.key)
+        payload = _serialize(session, existing, project.key)
         payload["created"] = False
         payload["resolved"] = {"ref": cleaned, "build_ref": existing.build_ref, "match": "code"}
         return payload
@@ -79,7 +79,7 @@ def register_build(
         target_kind="build",
         target_id=str(row.id),
     )
-    payload = _serialize(row, project.key)
+    payload = _serialize(session, row, project.key)
     payload["created"] = True
     payload["resolved"] = {"ref": cleaned, "build_ref": row.build_ref, "match": "code"}
     return payload
@@ -96,7 +96,7 @@ def list_builds(
     rows = session.exec(
         select(Build).where(Build.project_id == project.id).order_by(col(Build.created_at))
     ).all()
-    items = [_serialize(row, project.key) for row in rows]
+    items = [_serialize(session, row, project.key) for row in rows]
     baseline = next((item for item in items if item["is_baseline"]), None)
     return {"project": project.key, "builds": items, "baseline": baseline}
 
@@ -139,7 +139,7 @@ def _clear_baseline(session: Session, project_id: object) -> None:
     session.flush()
 
 
-def _serialize(row: Build, project_key: str) -> dict[str, Any]:
+def _serialize(session: Session, row: Build, project_key: str) -> dict[str, Any]:
     return {
         "id": str(row.id),
         "project": project_key,
@@ -148,5 +148,6 @@ def _serialize(row: Build, project_key: str) -> dict[str, Any]:
         "is_baseline": row.is_baseline,
         "notes_md": row.notes_md,
         "registered_by": str(row.registered_by),
+        "registered_by_name": user_name(session, row.registered_by),
         "created_at": row.created_at.isoformat(),
     }

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from typing import Any
+from uuid import UUID
+
 from sqlmodel import Session, col, select
 
 from vcl.db.models import Project, ProjectMember, User
@@ -10,6 +13,7 @@ from vcl.domain.enums import Channel, ProjectStatus, UserRole, UserStatus
 from vcl.domain.errors import DomainError, ErrorCode
 from vcl.domain.principal import Principal
 from vcl.domain.rbac import Operation, require_operation
+from vcl.services.access import require_project
 from vcl.services.audit import record_audit
 
 
@@ -130,14 +134,7 @@ def add_member(
     project = session.exec(select(Project).where(Project.key == project_key.strip())).first()
     if project is None:
         raise DomainError(ErrorCode.NOT_FOUND, f'project "{project_key.strip()}" was not found')
-    try:
-        parsed_role = UserRole(role.strip())
-    except ValueError as exc:
-        raise DomainError(
-            ErrorCode.VALIDATION_ERROR,
-            f'invalid role "{role}"',
-            hint="Use admin, pm, dev, or qa.",
-        ) from exc
+    parsed_role = _parse_role(role)
     cleaned_name = user_name.strip()
     if not cleaned_name:
         raise DomainError(ErrorCode.VALIDATION_ERROR, "user name is required")
@@ -216,6 +213,111 @@ def list_members(
     ]
 
 
+def list_project_people(
+    session: Session, principal: Principal, *, project_key: str
+) -> list[dict[str, str]]:
+    """Active members any project member may see, for example to choose a task assignee."""
+    require_operation(principal, Operation.READ_PROJECT)
+    project = require_project(session, principal, project_key)
+    rows = session.exec(
+        select(User)
+        .join(ProjectMember, col(ProjectMember.user_id) == col(User.id))
+        .where(ProjectMember.project_id == project.id, User.status == UserStatus.ACTIVE.value)
+        .order_by(col(User.name))
+    ).all()
+    return [{"name": user.name, "role": user.role} for user in rows]
+
+
+def list_users(session: Session, principal: Principal) -> list[dict[str, Any]]:
+    """Every person with the projects they belong to. Admins reach all projects regardless."""
+    require_operation(principal, Operation.MANAGE_PROJECTS)
+    memberships: dict[UUID, list[dict[str, str]]] = {}
+    for member, project in session.exec(
+        select(ProjectMember, Project)
+        .join(Project, col(Project.id) == col(ProjectMember.project_id))
+        .order_by(col(Project.key))
+    ).all():
+        memberships.setdefault(member.user_id, []).append(
+            {"key": project.key, "name": project.name, "status": project.status}
+        )
+    return [
+        {
+            "user_id": str(user.id),
+            "name": user.name,
+            "role": user.role,
+            "status": user.status,
+            "projects": memberships.get(user.id, []),
+        }
+        for user in session.exec(select(User).order_by(col(User.name))).all()
+    ]
+
+
+def set_user_role(
+    session: Session, principal: Principal, *, user_name: str, role: str
+) -> dict[str, Any]:
+    """Change someone's one global role. It applies to their next request, on every channel."""
+    require_operation(principal, Operation.MANAGE_PROJECTS)
+    parsed_role = _parse_role(role)
+    user = _require_user(session, user_name)
+    before = user.role
+    if before == parsed_role.value:
+        return {"user": user.name, "role": user.role, "changed": False}
+    if (
+        before == UserRole.ADMIN.value
+        and user.status == UserStatus.ACTIVE.value
+        and _active_admin_count(session) <= 1
+    ):
+        raise DomainError(
+            ErrorCode.LAST_ADMIN,
+            "cannot change the role of the last active admin",
+            hint="Create another active admin before changing this role.",
+        )
+    user.role = parsed_role.value
+    session.add(user)
+    record_audit(
+        session,
+        channel=Channel(principal.channel.value),
+        action="admin.user.role",
+        summary=f"changed {user.name} from {before} to {user.role}",
+        actor_user_id=principal.user.id,
+        api_key_id=principal.key_id,
+        target_kind="user",
+        target_id=str(user.id),
+    )
+    session.flush()
+    return {"user": user.name, "role": user.role, "changed": True}
+
+
+def remove_member(
+    session: Session, principal: Principal, *, project_key: str, user_name: str
+) -> dict[str, Any]:
+    require_operation(principal, Operation.MANAGE_PROJECTS)
+    project = session.exec(select(Project).where(Project.key == project_key.strip())).first()
+    if project is None:
+        raise DomainError(ErrorCode.NOT_FOUND, f'project "{project_key.strip()}" was not found')
+    user = _require_user(session, user_name)
+    membership = session.exec(
+        select(ProjectMember).where(
+            ProjectMember.project_id == project.id, ProjectMember.user_id == user.id
+        )
+    ).first()
+    if membership is not None:
+        session.delete(membership)
+        record_audit(
+            session,
+            channel=Channel(principal.channel.value),
+            action="admin.member.remove",
+            summary=f"removed {user.name} from {project.key}",
+            actor_user_id=principal.user.id,
+            api_key_id=principal.key_id,
+            project_id=project.id,
+            target_kind="user",
+            target_id=str(user.id),
+        )
+        session.flush()
+    return {"project": project.key, "user": user.name, "changed": membership is not None}
+
+
 def disable_user(
     session: Session,
     principal: Principal,
@@ -223,9 +325,7 @@ def disable_user(
     user_name: str,
 ) -> dict[str, str]:
     require_operation(principal, Operation.MANAGE_PROJECTS)
-    user = session.exec(select(User).where(User.name == user_name.strip())).first()
-    if user is None:
-        raise DomainError(ErrorCode.NOT_FOUND, f'user "{user_name.strip()}" was not found')
+    user = _require_user(session, user_name)
     if user.status == UserStatus.DISABLED.value:
         return {"user": user.name, "status": user.status, "changed": "false"}
     if user.role == UserRole.ADMIN.value and _active_admin_count(session) <= 1:
@@ -248,6 +348,24 @@ def disable_user(
     )
     session.flush()
     return {"user": user.name, "status": user.status, "changed": "true"}
+
+
+def _parse_role(role: str) -> UserRole:
+    try:
+        return UserRole(role.strip())
+    except ValueError as exc:
+        raise DomainError(
+            ErrorCode.VALIDATION_ERROR,
+            f'invalid role "{role}"',
+            hint="Use admin, pm, dev, or qa.",
+        ) from exc
+
+
+def _require_user(session: Session, name: str) -> User:
+    user = session.exec(select(User).where(User.name == name.strip())).first()
+    if user is None:
+        raise DomainError(ErrorCode.NOT_FOUND, f'user "{name.strip()}" was not found')
+    return user
 
 
 def _active_admin_count(session: Session) -> int:

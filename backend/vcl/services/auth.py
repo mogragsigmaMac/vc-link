@@ -88,15 +88,16 @@ def authenticate_web_session(session: Session, token: str | None) -> Principal:
     token_hash = hash_secret(token.strip())
     row = session.get(WebSession, token_hash)
     now = utcnow()
-    if row is None or row.revoked_at is not None or row.expires_at <= now:
+    api_key = session.get(ApiKey, row.api_key_id) if row is not None else None
+    # Revoking a key also revokes its sessions, so name the key first: it is the actual cause.
+    if api_key is not None and api_key.revoked_at is not None:
+        raise DomainError(ErrorCode.KEY_REVOKED, "API key has been revoked")
+    if row is None or api_key is None or row.revoked_at is not None or row.expires_at <= now:
         raise DomainError(
             ErrorCode.UNAUTHENTICATED,
             "web session is invalid or expired",
             hint="Log in again with your API key.",
         )
-    api_key = session.get(ApiKey, row.api_key_id)
-    if api_key is None or api_key.revoked_at is not None:
-        raise DomainError(ErrorCode.KEY_REVOKED, "API key has been revoked")
     if api_key.expires_at is not None and api_key.expires_at <= now:
         raise DomainError(ErrorCode.KEY_EXPIRED, "API key has expired")
     user = session.get(User, row.user_id)

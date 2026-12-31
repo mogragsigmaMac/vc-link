@@ -41,6 +41,7 @@ def test_revoke_rejects_api_mcp_cli_and_web_session(session: Session, live_serve
 
         web = http.get("/api/v1/auth/whoami", cookies={"vcl_session": cookie})
         assert web.status_code == 401
+        assert web.json()["error"]["code"] == "KEY_REVOKED"
 
         mcp = http.post(
             "/mcp",
@@ -143,6 +144,14 @@ def test_web_login_logout_and_csrf_origin(session: Session) -> None:
             json={"project": "VCL", "title": "Cookie write"},
         )
         assert good.status_code == 200, good.text
+
+        forged_logout = http.post(
+            "/api/v1/auth/logout",
+            cookies={"vcl_session": cookie},
+            headers={"Origin": "http://evil.example"},
+        )
+        assert forged_logout.status_code == 403
+        assert forged_logout.json()["error"]["code"] == "CSRF_REJECTED"
 
         logout = http.post(
             "/api/v1/auth/logout",
