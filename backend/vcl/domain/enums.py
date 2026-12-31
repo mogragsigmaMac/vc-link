@@ -45,6 +45,10 @@ class EntityKind(StrEnum):
     SYSTEM_DESIGN = "system_design"
     DEV_TASK = "dev_task"
     TEST_CASE = "test_case"
+    TEST_RUN = "test_run"
+    TEST_FEEDBACK = "test_feedback"
+    EVIDENCE = "evidence"
+    IMPACT_FLAG = "impact_flag"
 
 
 class RawRequirementStatus(StrEnum):
@@ -108,6 +112,64 @@ class TestCaseResult(StrEnum):
     PASSED = "passed"
     FAILED = "failed"
     BLOCKED = "blocked"
+
+
+class RunResult(StrEnum):
+    """Outcome of one case inside a TestRun. A case that ran cannot be untested."""
+
+    PASSED = "passed"
+    FAILED = "failed"
+    BLOCKED = "blocked"
+
+
+class EvidenceKind(StrEnum):
+    SCREENSHOT = "screenshot"
+    LOG = "log"
+    RECORDING = "recording"
+    OUTPUT = "output"
+
+
+class FeedbackCategory(StrEnum):
+    UNCLASSIFIED = "unclassified"
+    PRD_DESIGN = "prd_design"
+    CODE_IMPL = "code_impl"
+
+
+class FeedbackStatus(StrEnum):
+    SUBMITTED = "submitted"
+    ROUTED_PM = "routed_pm"
+    ROUTED_DEV = "routed_dev"
+    FIXED = "fixed"
+    VERIFIED = "verified"
+    REOPENED = "reopened"
+    DUPLICATE = "duplicate"
+    REJECTED = "rejected"
+
+
+class FeedbackBaseline(StrEnum):
+    NEW = "new"
+    PRE_EXISTING = "pre_existing"
+
+
+class Severity(StrEnum):
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+class VerifyResult(StrEnum):
+    PASS = "pass"
+    FAIL = "fail"
+
+
+class ImpactSource(StrEnum):
+    FEEDBACK = "feedback"
+    REVISION = "revision"
+
+
+class ImpactResolution(StrEnum):
+    NO_CODE_CHANGE = "no_code_change"
+    LINKED_TASKS = "linked_tasks"
 
 
 class TraceRel(StrEnum):

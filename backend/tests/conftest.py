@@ -20,6 +20,13 @@ from vcl.db.settings import get_settings
 BACKEND = Path(__file__).resolve().parents[1]
 
 TABLES = (
+    "impact_flag_tasks",
+    "impact_flags",
+    "evidences",
+    "test_feedback_targets",
+    "test_feedbacks",
+    "test_run_results",
+    "test_runs",
     "trace_links",
     "revisions",
     "ui_spec_images",

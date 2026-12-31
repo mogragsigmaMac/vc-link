@@ -75,6 +75,15 @@ ARTIFACTS: dict[EntityKind, ArtifactSpec] = {
     ),
 }
 
+# Every project-scoped record has a code; only ARTIFACTS carry Markdown revisions.
+CODE_PREFIXES: dict[EntityKind, str] = {
+    **{kind: spec.prefix for kind, spec in ARTIFACTS.items()},
+    EntityKind.TEST_RUN: "RUN",
+    EntityKind.TEST_FEEDBACK: "FB",
+    EntityKind.EVIDENCE: "EV",
+    EntityKind.IMPACT_FLAG: "IMP",
+}
+
 KIND_ALIASES: dict[str, EntityKind] = {
     "raw_requirement": EntityKind.RAW_REQUIREMENT,
     "requirement": EntityKind.RAW_REQUIREMENT,
@@ -90,6 +99,16 @@ KIND_ALIASES: dict[str, EntityKind] = {
     "task": EntityKind.DEV_TASK,
     "test_case": EntityKind.TEST_CASE,
     "tc": EntityKind.TEST_CASE,
+    "test_run": EntityKind.TEST_RUN,
+    "run": EntityKind.TEST_RUN,
+    "test_feedback": EntityKind.TEST_FEEDBACK,
+    "feedback": EntityKind.TEST_FEEDBACK,
+    "fb": EntityKind.TEST_FEEDBACK,
+    "evidence": EntityKind.EVIDENCE,
+    "ev": EntityKind.EVIDENCE,
+    "impact_flag": EntityKind.IMPACT_FLAG,
+    "impact": EntityKind.IMPACT_FLAG,
+    "imp": EntityKind.IMPACT_FLAG,
 }
 
 
@@ -106,7 +125,7 @@ def parse_entity_kind(raw: str | None) -> EntityKind | None:
 
 
 def format_code(kind: EntityKind, sequence: int) -> str:
-    return f"{ARTIFACTS[kind].prefix}-{sequence:03d}"
+    return f"{CODE_PREFIXES[kind]}-{sequence:03d}"
 
 
 def owner_role(kind: EntityKind) -> UserRole:
