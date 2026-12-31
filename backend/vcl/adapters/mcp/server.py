@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable
 from typing import Any
 
-from fastmcp import FastMCP
-from fastmcp.server.dependencies import get_http_headers
 from sqlmodel import Session
 
-from vcl.db.session import get_engine
-from vcl.domain.enums import KeyChannel, RefIntent
-from vcl.domain.errors import DomainError
+from vcl.adapters.mcp import qa_tools as _qa_tools  # noqa: F401  registers its tools on import
+from vcl.adapters.mcp.runtime import mcp, run
+from vcl.domain.enums import RefIntent
 from vcl.domain.principal import Principal
 from vcl.services import artifacts as artifact_service
 from vcl.services import builds as build_service
@@ -22,64 +19,31 @@ from vcl.services import projects as project_service
 from vcl.services import refs as ref_service
 from vcl.services import revisions as revision_service
 from vcl.services import trace as trace_service
-from vcl.services.auth import authenticate_api_key
 
-mcp = FastMCP(
-    name="vc-link",
-    instructions="VC Link MCP server. Authenticate with Authorization: Bearer vcl_...",
-)
-
-
-def _authorization_header() -> str | None:
-    headers = get_http_headers(include={"authorization"})
-    return headers.get("authorization")
-
-
-def _run(
-    handler: Callable[[Session, Principal], dict[str, Any]],
-    *,
-    audit_whoami: bool = False,
-) -> dict[str, Any]:
-    session = Session(get_engine())
-    try:
-        principal = authenticate_api_key(
-            session,
-            None,
-            channel=KeyChannel.MCP,
-            authorization=_authorization_header(),
-            audit_action="auth.whoami" if audit_whoami else None,
-        )
-        payload = handler(session, principal)
-        session.commit()
-        return payload
-    except DomainError as exc:
-        session.rollback()
-        raise ValueError(f"{exc.code.value}: {exc.message}") from exc
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
+__all__ = ["mcp"]
 
 
 @mcp.tool
 def whoami() -> dict[str, Any]:
     """Return the current Key's user, role, accessible projects, key id, and channel."""
-    return _run(lambda _session, principal: principal.to_dict(), audit_whoami=True)
+    return run(lambda _session, principal: principal.to_dict(), audit_whoami=True)
 
 
 @mcp.tool
 def list_projects() -> dict[str, Any]:
     """List projects the current caller can access."""
-    return _run(
+    return run(
         lambda session, principal: {"projects": project_service.list_projects(session, principal)}
     )
 
 
 @mcp.tool
 def my_inbox() -> dict[str, Any]:
-    """Return assigned unfinished DevTasks grouped by project."""
-    return _run(lambda session, principal: inbox_service.my_inbox(session, principal))
+    """Return what you must act on next, by project: feedback, impact flags, and dev tasks.
+
+    Each feedback item names its next_action. Admins get the same lists under by_role.
+    """
+    return run(lambda session, principal: inbox_service.my_inbox(session, principal))
 
 
 @mcp.tool
@@ -98,7 +62,7 @@ def resolve_ref(
         )
         return {"resolved": resolved.metadata(), "item": resolved.candidate.as_public()}
 
-    return _run(handler)
+    return run(handler)
 
 
 @mcp.tool
@@ -109,7 +73,7 @@ def search_items(
     status: str | None = None,
 ) -> dict[str, Any]:
     """Search items by title substring, optional kind, and optional status."""
-    return _run(
+    return run(
         lambda session, principal: {
             "items": ref_service.search_items(
                 session, principal, project_key=project, query=query, kind=kind, status=status
@@ -120,8 +84,12 @@ def search_items(
 
 @mcp.tool
 def get_task_context(project: str, ref: str) -> dict[str, Any]:
-    """Return a task plus upstream requirements, PRD, UI spec, design, and downstream cases."""
-    return _run(
+    """Return a task with everything around it.
+
+    Includes requirements, PRD items, UI specs, designs, test cases with their latest run
+    result, open feedback, and unacknowledged impact flags.
+    """
+    return run(
         lambda session, principal: trace_service.get_task_context(
             session, principal, project_key=project, ref=ref
         )
@@ -131,7 +99,7 @@ def get_task_context(project: str, ref: str) -> dict[str, Any]:
 @mcp.tool
 def get_trace_chain(project: str, ref: str, kind: str | None = None) -> dict[str, Any]:
     """Return the upstream and downstream trace graph for any artifact ref."""
-    return _run(
+    return run(
         lambda session, principal: trace_service.get_trace_chain(
             session, principal, project_key=project, ref=ref, kind=kind
         )
@@ -141,7 +109,7 @@ def get_trace_chain(project: str, ref: str, kind: str | None = None) -> dict[str
 @mcp.tool
 def get_ui_spec(project: str, ref: str) -> dict[str, Any]:
     """Return a UI spec by its ref or by the parent PRD item ref."""
-    return _run(
+    return run(
         lambda session, principal: trace_service.get_ui_spec(
             session, principal, project_key=project, ref=ref
         )
@@ -157,7 +125,7 @@ def get_revision_diff(
     kind: str | None = None,
 ) -> dict[str, Any]:
     """Return a unified Markdown diff and change note between two versions."""
-    return _run(
+    return run(
         lambda session, principal: revision_service.get_revision_diff(
             session,
             principal,
@@ -182,7 +150,7 @@ def upsert_raw_requirement(
     change_note: str | None = None,
 ) -> dict[str, Any]:
     """Create or revise a raw requirement."""
-    return _run(
+    return run(
         lambda session, principal: artifact_service.upsert_raw_requirement(
             session,
             principal,
@@ -210,7 +178,7 @@ def upsert_prd_item(
     change_note: str | None = None,
 ) -> dict[str, Any]:
     """Create or revise a PRD item."""
-    return _run(
+    return run(
         lambda session, principal: artifact_service.upsert_prd_item(
             session,
             principal,
@@ -238,7 +206,7 @@ def upsert_ui_spec(
     change_note: str | None = None,
 ) -> dict[str, Any]:
     """Create or revise a UI spec attached to a PRD item."""
-    return _run(
+    return run(
         lambda session, principal: artifact_service.upsert_ui_spec(
             session,
             principal,
@@ -264,7 +232,7 @@ def upload_ui_spec_image(
 ) -> dict[str, Any]:
     """Upload a UI spec image. Payloads over 2 MB are rejected; use the CLI instead."""
     content = base64.b64decode(content_base64)
-    return _run(
+    return run(
         lambda session, principal: image_service.upload_ui_spec_image(
             session,
             principal,
@@ -290,7 +258,7 @@ def upsert_system_design(
     change_note: str | None = None,
 ) -> dict[str, Any]:
     """Create or revise a system design."""
-    return _run(
+    return run(
         lambda session, principal: artifact_service.upsert_system_design(
             session,
             principal,
@@ -316,9 +284,13 @@ def upsert_dev_task(
     assignee: str | None = None,
     status: str | None = None,
     change_note: str | None = None,
+    addresses: str | None = None,
 ) -> dict[str, Any]:
-    """Create a development task or update its progress."""
-    return _run(
+    """Create a development task or update its progress.
+
+    Set addresses to a feedback ref when the task fixes that feedback.
+    """
+    return run(
         lambda session, principal: artifact_service.upsert_dev_task(
             session,
             principal,
@@ -330,6 +302,7 @@ def upsert_dev_task(
             assignee=assignee,
             status=status,
             change_note=change_note,
+            addresses=addresses,
         )
     )
 
@@ -337,7 +310,7 @@ def upsert_dev_task(
 @mcp.tool
 def link_trace(project: str, from_ref: str, to_ref: str, rel: str) -> dict[str, Any]:
     """Create a trace link. Existing links are returned unchanged."""
-    return _run(
+    return run(
         lambda session, principal: trace_service.link_trace(
             session, principal, project_key=project, from_ref=from_ref, to_ref=to_ref, rel=rel
         )
@@ -347,7 +320,7 @@ def link_trace(project: str, from_ref: str, to_ref: str, rel: str) -> dict[str, 
 @mcp.tool
 def unlink_trace(project: str, from_ref: str, to_ref: str, rel: str) -> dict[str, Any]:
     """Delete a trace link. Missing links succeed with changed=false."""
-    return _run(
+    return run(
         lambda session, principal: trace_service.unlink_trace(
             session, principal, project_key=project, from_ref=from_ref, to_ref=to_ref, rel=rel
         )
@@ -363,7 +336,7 @@ def register_build(
     baseline: bool = False,
 ) -> dict[str, Any]:
     """Register a testable build. Duplicate build_ref returns the existing record."""
-    return _run(
+    return run(
         lambda session, principal: build_service.register_build(
             session,
             principal,
@@ -379,7 +352,7 @@ def register_build(
 @mcp.tool
 def list_builds(project: str) -> dict[str, Any]:
     """List registered builds and the current baseline."""
-    return _run(
+    return run(
         lambda session, principal: build_service.list_builds(
             session, principal, project_key=project
         )
@@ -400,7 +373,7 @@ def upsert_test_case(
     change_note: str | None = None,
 ) -> dict[str, Any]:
     """Create or revise a test case. Direct last_result=passed is rejected."""
-    return _run(
+    return run(
         lambda session, principal: artifact_service.upsert_test_case(
             session,
             principal,

@@ -16,6 +16,10 @@ from vcl.services.web_auth import SESSION_COOKIE, require_csrf_origin
 
 
 def get_session() -> Iterator[Session]:
+    """Depend on this with scope="function", so the commit happens before the response is sent.
+
+    With the default scope, a caller could read a success response and then not find its write.
+    """
     session = Session(get_engine())
     try:
         yield session

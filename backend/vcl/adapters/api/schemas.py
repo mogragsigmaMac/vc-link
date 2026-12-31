@@ -4,6 +4,10 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from vcl.domain.enums import VerifyResult
+from vcl.domain.feedback import FeedbackDraft
+from vcl.domain.test_runs import RunDraft
+
 
 class HealthResponse(BaseModel):
     status: str
@@ -33,6 +37,12 @@ class PrincipalOut(BaseModel):
     channel: str
 
 
+class UnmetCondition(BaseModel):
+    condition: str
+    code: str
+    reason: str
+
+
 class ErrorBody(BaseModel):
     code: str
     message: str
@@ -40,6 +50,9 @@ class ErrorBody(BaseModel):
     current_version: int | None = None
     ref: str | None = None
     candidates: list[dict[str, Any]] | None = None
+    unmet: list[UnmetCondition] | None = Field(
+        default=None, description="Set with GATE_NOT_SATISFIED: every item still blocking."
+    )
 
 
 class ErrorResponse(BaseModel):
@@ -100,6 +113,9 @@ class ArtifactUpsertRequest(BaseModel):
     prd: str | None = None
     design_kind: str | None = None
     assignee: str | None = None
+    addresses: str | None = Field(
+        default=None, description="Feedback a dev task fixes. Creates the addresses trace link."
+    )
     steps_md: str | None = None
     expected_md: str | None = None
     last_result: str | None = None
@@ -153,3 +169,44 @@ class RevisionDiffQuery(BaseModel):
     from_version: int
     to_version: int
     kind: str | None = None
+
+
+class TestRunSubmitRequest(RunDraft):
+    __test__ = False
+
+    project: str
+
+
+class FeedbackSubmitRequest(FeedbackDraft):
+    project: str
+
+
+class FeedbackRef(BaseModel):
+    project: str
+    ref: str
+
+
+class FeedbackRouteRequest(FeedbackRef):
+    category: str
+    targets: list[str]
+
+
+class FeedbackTriageRequest(FeedbackRef):
+    duplicate_of: str | None = None
+    reason: str | None = None
+    category: str | None = None
+    targets: list[str] | None = None
+
+
+class FeedbackVerifyRequest(FeedbackRef):
+    result: VerifyResult
+    build_ref: str
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class ImpactAckRequest(BaseModel):
+    project: str
+    ref: str
+    resolution: str
+    reason: str | None = None
+    task_refs: list[str] | None = None

@@ -1,9 +1,11 @@
 """Map domain errors onto HTTP responses."""
 
 from fastapi import Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from vcl.domain.errors import DomainError, ErrorCode
+from vcl.domain.parsing import describe_errors
 
 _STATUS = {
     ErrorCode.UNAUTHENTICATED: 401,
@@ -22,7 +24,10 @@ _STATUS = {
     ErrorCode.LAST_ADMIN: 409,
     ErrorCode.INVALID_STATE: 409,
     ErrorCode.PROJECT_ARCHIVED: 409,
+    ErrorCode.GATE_NOT_SATISFIED: 409,
     ErrorCode.VALIDATION_ERROR: 422,
+    ErrorCode.EVIDENCE_REQUIRED: 422,
+    ErrorCode.TARGET_KIND_MISMATCH: 422,
     ErrorCode.PAYLOAD_TOO_LARGE: 413,
     ErrorCode.DATABASE_UNAVAILABLE: 503,
 }
@@ -39,3 +44,16 @@ async def domain_error_handler(_request: Request, exc: Exception) -> JSONRespons
     if not isinstance(exc, DomainError):
         raise exc
     return domain_error_response(exc)
+
+
+async def request_validation_handler(_request: Request, exc: Exception) -> JSONResponse:
+    """Report malformed requests in the same error format as every other failure."""
+    if not isinstance(exc, RequestValidationError):
+        raise exc
+    return domain_error_response(
+        DomainError(
+            ErrorCode.VALIDATION_ERROR,
+            describe_errors(exc.errors()),
+            hint="Check the field names and types in /openapi.json.",
+        )
+    )
