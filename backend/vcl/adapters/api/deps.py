@@ -66,18 +66,21 @@ def get_principal(
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         principal = authenticate_web_session(session, token)
-        origin = request.headers.get("origin")
-        parsed = urlparse(str(request.base_url))
-        request_origin = f"{parsed.scheme}://{parsed.netloc}"
-        require_csrf_origin(
-            origin=origin,
-            request_origin=request_origin,
-            cookie_authenticated=True,
-            method=request.method,
-        )
+        require_same_origin(request)
         return principal
     raise DomainError(
         ErrorCode.UNAUTHENTICATED,
         "missing API key or web session",
         hint="Send Authorization: Bearer vcl_<prefix>_<secret> or log in.",
+    )
+
+
+def require_same_origin(request: Request) -> None:
+    """Refuse a cookie-authenticated write that another site's page sent."""
+    parsed = urlparse(str(request.base_url))
+    require_csrf_origin(
+        origin=request.headers.get("origin"),
+        request_origin=f"{parsed.scheme}://{parsed.netloc}",
+        cookie_authenticated=True,
+        method=request.method,
     )

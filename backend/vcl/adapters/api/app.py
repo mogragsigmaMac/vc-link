@@ -9,9 +9,44 @@ from fastapi import Depends, FastAPI, File, Form, Header, Query, Request, Respon
 from fastapi.exceptions import RequestValidationError
 from sqlmodel import Session
 
-from vcl.adapters.api.deps import get_principal, get_session
+from vcl.adapters.api.browse import router as browse_router
+from vcl.adapters.api.deps import get_principal, get_session, require_same_origin
 from vcl.adapters.api.errors import domain_error_handler, request_validation_handler
 from vcl.adapters.api.qa import router as qa_router
+from vcl.adapters.api.responses import (
+    ArtifactOut,
+    BuildListOut,
+    DevTaskOut,
+    InboxOut,
+    IssuedKeyOut,
+    KeyListOut,
+    KeyRevokeOut,
+    LogoutOut,
+    MemberAddOut,
+    MemberListOut,
+    MemberRemoveOut,
+    PrdItemOut,
+    ProjectArchiveOut,
+    ProjectListOut,
+    RawRequirementOut,
+    RegisteredBuildOut,
+    ResolveRefOut,
+    RevisionDiffOut,
+    SearchOut,
+    SystemDesignOut,
+    TaskContextOut,
+    TestCaseOut,
+    TraceChainOut,
+    TraceLinkOut,
+    TraceUnlinkOut,
+    UiSpecDetailOut,
+    UiSpecImageUploadOut,
+    UiSpecOut,
+    UserDisableOut,
+    UserListOut,
+    UserRoleOut,
+    returns,
+)
 from vcl.adapters.api.schemas import (
     ArtifactUpsertRequest,
     BuildRegisterRequest,
@@ -23,13 +58,16 @@ from vcl.adapters.api.schemas import (
     LoginResponse,
     McpImageUploadRequest,
     MemberAddRequest,
+    MemberRemoveRequest,
     PrincipalOut,
     ProjectArchiveRequest,
     ProjectCreateRequest,
+    ProjectOut,
     ResolveRefRequest,
     SearchRequest,
     TraceLinkRequest,
     UserDisableRequest,
+    UserRoleRequest,
 )
 from vcl.adapters.mcp.auth import McpAuthMiddleware
 from vcl.adapters.mcp.server import mcp
@@ -57,6 +95,9 @@ from vcl.services.projects import (
     disable_user,
     list_members,
     list_projects,
+    list_users,
+    remove_member,
+    set_user_role,
 )
 from vcl.services.refs import resolve_ref, search_items
 from vcl.services.revisions import get_revision_diff
@@ -74,7 +115,7 @@ mcp_app.add_middleware(McpAuthMiddleware)
 
 app = FastAPI(
     title="VC Link",
-    version="0.3.0",
+    version="0.4.0",
     description=(
         "VC Link API: identity, RBAC, the traceability chain, and the QA loop of "
         "test runs, evidence, feedback, and impact flags."
@@ -84,6 +125,7 @@ app = FastAPI(
 )
 app.add_exception_handler(DomainError, domain_error_handler)
 app.add_exception_handler(RequestValidationError, request_validation_handler)
+app.include_router(browse_router)
 app.include_router(qa_router)
 
 
@@ -132,23 +174,24 @@ def login(
     data = result.principal.to_dict()
     return LoginResponse(
         user=data["user"],  # type: ignore[arg-type]
-        role=str(data["role"]),
+        role=result.principal.role,
         expires_at=result.expires_at_iso,
     )
 
 
-@app.post("/api/v1/auth/logout", tags=["auth"])
+@app.post("/api/v1/auth/logout", tags=["auth"], **returns(LogoutOut))
 def logout(
     request: Request,
     response: Response,
     session: Session = Depends(get_session, scope="function"),
 ) -> dict[str, str]:
+    require_same_origin(request)
     logout_session(session, request.cookies.get(SESSION_COOKIE))
     response.delete_cookie(SESSION_COOKIE, path="/")
     return {"status": "logged_out"}
 
 
-@app.get("/api/v1/projects", tags=["projects"])
+@app.get("/api/v1/projects", tags=["projects"], **returns(ProjectListOut))
 def api_list_projects(
     request: Request,
     session: Session = Depends(get_session, scope="function"),
@@ -157,14 +200,14 @@ def api_list_projects(
     return {"projects": list_projects(session, principal)}
 
 
-@app.get("/api/v1/inbox", tags=["inbox"])
+@app.get("/api/v1/inbox", tags=["inbox"], **returns(InboxOut))
 def api_inbox(
     request: Request, session: Session = Depends(get_session, scope="function")
 ) -> dict[str, Any]:
     return my_inbox(session, _principal(request, session))
 
 
-@app.post("/api/v1/admin/projects", tags=["admin"])
+@app.post("/api/v1/admin/projects", tags=["admin"], **returns(ProjectOut))
 def api_create_project(
     body: ProjectCreateRequest,
     request: Request,
@@ -173,7 +216,7 @@ def api_create_project(
     return create_project(session, _principal(request, session), key=body.key, name=body.name)
 
 
-@app.post("/api/v1/admin/projects/archive", tags=["admin"])
+@app.post("/api/v1/admin/projects/archive", tags=["admin"], **returns(ProjectArchiveOut))
 def api_archive_project(
     body: ProjectArchiveRequest,
     request: Request,
@@ -187,7 +230,7 @@ def api_archive_project(
     )
 
 
-@app.post("/api/v1/admin/members", tags=["admin"])
+@app.post("/api/v1/admin/members", tags=["admin"], **returns(MemberAddOut))
 def api_add_member(
     body: MemberAddRequest,
     request: Request,
@@ -202,7 +245,7 @@ def api_add_member(
     )
 
 
-@app.get("/api/v1/admin/members", tags=["admin"])
+@app.get("/api/v1/admin/members", tags=["admin"], **returns(MemberListOut))
 def api_list_members(
     request: Request,
     project: str,
@@ -211,7 +254,34 @@ def api_list_members(
     return {"members": list_members(session, _principal(request, session), project_key=project)}
 
 
-@app.post("/api/v1/admin/users/disable", tags=["admin"])
+@app.post("/api/v1/admin/members/remove", tags=["admin"], **returns(MemberRemoveOut))
+def api_remove_member(
+    body: MemberRemoveRequest,
+    request: Request,
+    session: Session = Depends(get_session, scope="function"),
+) -> dict[str, Any]:
+    return remove_member(
+        session, _principal(request, session), project_key=body.project, user_name=body.user
+    )
+
+
+@app.get("/api/v1/admin/users", tags=["admin"], **returns(UserListOut))
+def api_list_users(
+    request: Request, session: Session = Depends(get_session, scope="function")
+) -> dict[str, Any]:
+    return {"users": list_users(session, _principal(request, session))}
+
+
+@app.post("/api/v1/admin/users/role", tags=["admin"], **returns(UserRoleOut))
+def api_set_user_role(
+    body: UserRoleRequest,
+    request: Request,
+    session: Session = Depends(get_session, scope="function"),
+) -> dict[str, Any]:
+    return set_user_role(session, _principal(request, session), user_name=body.user, role=body.role)
+
+
+@app.post("/api/v1/admin/users/disable", tags=["admin"], **returns(UserDisableOut))
 def api_disable_user(
     body: UserDisableRequest,
     request: Request,
@@ -220,7 +290,7 @@ def api_disable_user(
     return disable_user(session, _principal(request, session), user_name=body.user)
 
 
-@app.post("/api/v1/admin/keys", tags=["admin"])
+@app.post("/api/v1/admin/keys", tags=["admin"], **returns(IssuedKeyOut))
 def api_issue_key(
     body: KeyIssueRequest,
     request: Request,
@@ -235,7 +305,7 @@ def api_issue_key(
     )
 
 
-@app.get("/api/v1/admin/keys", tags=["admin"])
+@app.get("/api/v1/admin/keys", tags=["admin"], **returns(KeyListOut))
 def api_list_keys(
     request: Request,
     session: Session = Depends(get_session, scope="function"),
@@ -244,7 +314,7 @@ def api_list_keys(
     return {"keys": list_keys(session, _principal(request, session), user_name=user)}
 
 
-@app.post("/api/v1/admin/keys/revoke", tags=["admin"])
+@app.post("/api/v1/admin/keys/revoke", tags=["admin"], **returns(KeyRevokeOut))
 def api_revoke_key(
     body: KeyRevokeRequest,
     request: Request,
@@ -278,7 +348,7 @@ def _upsert_route(
     return dict(payload)
 
 
-@app.post("/api/v1/requirements", tags=["artifacts"])
+@app.post("/api/v1/requirements", tags=["artifacts"], **returns(RawRequirementOut))
 def api_upsert_requirement(
     body: ArtifactUpsertRequest,
     request: Request,
@@ -287,7 +357,7 @@ def api_upsert_requirement(
     return _upsert_route("raw_requirement", body, request, session)
 
 
-@app.post("/api/v1/prd-items", tags=["artifacts"])
+@app.post("/api/v1/prd-items", tags=["artifacts"], **returns(PrdItemOut))
 def api_upsert_prd(
     body: ArtifactUpsertRequest,
     request: Request,
@@ -296,7 +366,7 @@ def api_upsert_prd(
     return _upsert_route("prd_item", body, request, session)
 
 
-@app.post("/api/v1/ui-specs", tags=["artifacts"])
+@app.post("/api/v1/ui-specs", tags=["artifacts"], **returns(UiSpecOut))
 def api_upsert_ui_spec(
     body: ArtifactUpsertRequest,
     request: Request,
@@ -305,7 +375,7 @@ def api_upsert_ui_spec(
     return _upsert_route("ui_spec", body, request, session)
 
 
-@app.post("/api/v1/system-designs", tags=["artifacts"])
+@app.post("/api/v1/system-designs", tags=["artifacts"], **returns(SystemDesignOut))
 def api_upsert_design(
     body: ArtifactUpsertRequest,
     request: Request,
@@ -314,7 +384,7 @@ def api_upsert_design(
     return _upsert_route("system_design", body, request, session)
 
 
-@app.post("/api/v1/tasks", tags=["artifacts"])
+@app.post("/api/v1/tasks", tags=["artifacts"], **returns(DevTaskOut))
 def api_upsert_task(
     body: ArtifactUpsertRequest,
     request: Request,
@@ -323,7 +393,7 @@ def api_upsert_task(
     return _upsert_route("dev_task", body, request, session)
 
 
-@app.post("/api/v1/test-cases", tags=["artifacts"])
+@app.post("/api/v1/test-cases", tags=["artifacts"], **returns(TestCaseOut))
 def api_upsert_test_case(
     body: ArtifactUpsertRequest,
     request: Request,
@@ -332,7 +402,7 @@ def api_upsert_test_case(
     return _upsert_route("test_case", body, request, session)
 
 
-@app.get("/api/v1/artifacts", tags=["artifacts"])
+@app.get("/api/v1/artifacts", tags=["artifacts"], **returns(ArtifactOut))
 def api_get_artifact(
     request: Request,
     project: str,
@@ -349,7 +419,7 @@ def api_get_artifact(
     )
 
 
-@app.post("/api/v1/refs/resolve", tags=["refs"])
+@app.post("/api/v1/refs/resolve", tags=["refs"], **returns(ResolveRefOut))
 def api_resolve_ref(
     body: ResolveRefRequest,
     request: Request,
@@ -367,7 +437,7 @@ def api_resolve_ref(
     return {"resolved": resolved.metadata(), "item": resolved.candidate.as_public()}
 
 
-@app.post("/api/v1/search", tags=["refs"])
+@app.post("/api/v1/search", tags=["refs"], **returns(SearchOut))
 def api_search(
     body: SearchRequest,
     request: Request,
@@ -385,7 +455,7 @@ def api_search(
     }
 
 
-@app.get("/api/v1/revisions/diff", tags=["revisions"])
+@app.get("/api/v1/revisions/diff", tags=["revisions"], **returns(RevisionDiffOut))
 def api_revision_diff(
     request: Request,
     project: str,
@@ -406,7 +476,7 @@ def api_revision_diff(
     )
 
 
-@app.post("/api/v1/trace/link", tags=["trace"])
+@app.post("/api/v1/trace/link", tags=["trace"], **returns(TraceLinkOut))
 def api_link_trace(
     body: TraceLinkRequest,
     request: Request,
@@ -424,7 +494,7 @@ def api_link_trace(
     )
 
 
-@app.post("/api/v1/trace/unlink", tags=["trace"])
+@app.post("/api/v1/trace/unlink", tags=["trace"], **returns(TraceUnlinkOut))
 def api_unlink_trace(
     body: TraceLinkRequest,
     request: Request,
@@ -443,7 +513,7 @@ def api_unlink_trace(
     )
 
 
-@app.get("/api/v1/trace/chain", tags=["trace"])
+@app.get("/api/v1/trace/chain", tags=["trace"], **returns(TraceChainOut))
 def api_trace_chain(
     request: Request,
     project: str,
@@ -460,7 +530,7 @@ def api_trace_chain(
     )
 
 
-@app.get("/api/v1/ui-specs", tags=["artifacts"])
+@app.get("/api/v1/ui-specs", tags=["artifacts"], **returns(UiSpecDetailOut))
 def api_get_ui_spec(
     request: Request,
     project: str,
@@ -470,7 +540,7 @@ def api_get_ui_spec(
     return get_ui_spec(session, _principal(request, session), project_key=project, ref=ref)
 
 
-@app.post("/api/v1/ui-specs/images", tags=["artifacts"])
+@app.post("/api/v1/ui-specs/images", tags=["artifacts"], **returns(UiSpecImageUploadOut))
 async def api_upload_ui_spec_image(
     request: Request,
     session: Session = Depends(get_session, scope="function"),
@@ -492,7 +562,7 @@ async def api_upload_ui_spec_image(
     )
 
 
-@app.post("/api/v1/ui-specs/images/mcp", tags=["artifacts"])
+@app.post("/api/v1/ui-specs/images/mcp", tags=["artifacts"], **returns(UiSpecImageUploadOut))
 def api_upload_ui_spec_image_mcp(
     body: McpImageUploadRequest,
     request: Request,
@@ -511,7 +581,7 @@ def api_upload_ui_spec_image_mcp(
     )
 
 
-@app.get("/api/v1/tasks/context", tags=["artifacts"])
+@app.get("/api/v1/tasks/context", tags=["artifacts"], **returns(TaskContextOut))
 def api_task_context(
     request: Request,
     project: str,
@@ -526,7 +596,7 @@ def api_task_context(
     )
 
 
-@app.post("/api/v1/builds", tags=["builds"])
+@app.post("/api/v1/builds", tags=["builds"], **returns(RegisteredBuildOut))
 def api_register_build(
     body: BuildRegisterRequest,
     request: Request,
@@ -543,7 +613,7 @@ def api_register_build(
     )
 
 
-@app.get("/api/v1/builds", tags=["builds"])
+@app.get("/api/v1/builds", tags=["builds"], **returns(BuildListOut))
 def api_list_builds(
     request: Request,
     project: str,

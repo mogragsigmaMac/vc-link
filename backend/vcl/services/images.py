@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import mimetypes
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -14,12 +16,46 @@ from vcl.db.settings import get_settings
 from vcl.domain.enums import Channel, EntityKind, RefIntent
 from vcl.domain.errors import DomainError, ErrorCode
 from vcl.domain.principal import Principal
-from vcl.domain.rbac import require_write_kind
+from vcl.domain.rbac import Operation, require_operation, require_write_kind
 from vcl.services.access import require_project
 from vcl.services.audit import record_audit
 from vcl.services.refs import resolve_ref
 
 MCP_IMAGE_LIMIT = 2 * 1024 * 1024
+
+
+@dataclass(frozen=True, slots=True)
+class ImageFile:
+    path: Path
+    filename: str
+    media_type: str
+
+
+def open_ui_spec_image(
+    session: Session, principal: Principal, *, project_key: str, image_id: UUID
+) -> ImageFile:
+    require_operation(principal, Operation.READ_PROJECT)
+    project = require_project(session, principal, project_key)
+    row = session.exec(
+        select(UiSpecImage)
+        .join(UiSpec, col(UiSpec.id) == col(UiSpecImage.ui_spec_id))
+        .where(UiSpecImage.id == image_id, UiSpec.project_id == project.id)
+    ).first()
+    if row is None:
+        raise DomainError(ErrorCode.NOT_FOUND, f"UI spec image {image_id} was not found")
+    path = get_settings().data_dir / row.path
+    if not path.is_file():
+        raise DomainError(
+            ErrorCode.NOT_FOUND,
+            "the image file is missing on the server",
+            hint="Check VCL_DATA_DIR and restore the image directory from backup.",
+        )
+    name = path.name.removeprefix(f"{row.id}_")
+    return ImageFile(
+        path=path,
+        filename=name,
+        media_type=mimetypes.guess_type(name)[0] or "application/octet-stream",
+    )
 
 
 def upload_ui_spec_image(

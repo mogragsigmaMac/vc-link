@@ -73,8 +73,8 @@ def linked_to(session: Session, source: Node, rel: TraceRel, to_kind: EntityKind
     )
 
 
-def impacted_downstream(session: Session, project_id: UUID, roots: list[Node]) -> list[Node]:
-    """Designs, tasks, and test cases reachable downstream of the roots, nearest first."""
+def downstream_edges(session: Session, project_id: UUID) -> list[tuple[Node, Node]]:
+    """Every artifact link in the project as (upstream, downstream), oldest first."""
     kinds = [kind.value for kind in ARTIFACTS]
     links = session.exec(
         select(TraceLink)
@@ -85,23 +85,38 @@ def impacted_downstream(session: Session, project_id: UUID, roots: list[Node]) -
         )
         .order_by(col(TraceLink.created_at), col(TraceLink.id))
     ).all()
-    children: dict[Node, list[Node]] = {}
+    edges: list[tuple[Node, Node]] = []
     for link in links:
         source: Node = (EntityKind(link.from_kind), link.from_id)
         target: Node = (EntityKind(link.to_kind), link.to_id)
         if not points_downstream(source[0], target[0]):
             source, target = target, source
-        children.setdefault(source, []).append(target)
+        edges.append((source, target))
+    return edges
 
+
+def adjacency(edges: list[tuple[Node, Node]]) -> dict[Node, list[Node]]:
+    neighbours: dict[Node, list[Node]] = {}
+    for source, target in edges:
+        neighbours.setdefault(source, []).append(target)
+    return neighbours
+
+
+def reachable(neighbours: dict[Node, list[Node]], roots: list[Node]) -> list[Node]:
+    """Nodes reachable from the roots, nearest first, without the roots themselves."""
     seen = set(roots)
     queue = list(roots)
     found: list[Node] = []
     while queue:
-        for child in children.get(queue.pop(0), []):
-            if child in seen:
-                continue
-            seen.add(child)
-            queue.append(child)
-            if child[0] in IMPACTED_KINDS:
+        for child in neighbours.get(queue.pop(0), []):
+            if child not in seen:
+                seen.add(child)
+                queue.append(child)
                 found.append(child)
     return found
+
+
+def impacted_downstream(session: Session, project_id: UUID, roots: list[Node]) -> list[Node]:
+    """Designs, tasks, and test cases reachable downstream of the roots, nearest first."""
+    children = adjacency(downstream_edges(session, project_id))
+    return [node for node in reachable(children, roots) if node[0] in IMPACTED_KINDS]

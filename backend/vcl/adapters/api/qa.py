@@ -9,6 +9,18 @@ from fastapi.responses import FileResponse
 from sqlmodel import Session
 
 from vcl.adapters.api.deps import get_principal, get_session
+from vcl.adapters.api.responses import (
+    EvidenceDetailOut,
+    EvidenceListOut,
+    EvidenceUploadOut,
+    FeedbackListOut,
+    FeedbackOut,
+    ImpactAckOut,
+    ImpactListOut,
+    TestRunListOut,
+    TestRunOut,
+    returns,
+)
 from vcl.adapters.api.schemas import (
     FeedbackRef,
     FeedbackRouteRequest,
@@ -30,7 +42,7 @@ router = APIRouter(prefix="/api/v1")
 SessionDep = Annotated[Session, Depends(get_session, scope="function")]
 
 
-@router.post("/evidence", tags=["evidence"])
+@router.post("/evidence", tags=["evidence"], **returns(EvidenceUploadOut))
 def api_upload_evidence(
     request: Request,
     session: SessionDep,
@@ -48,12 +60,21 @@ def api_upload_evidence(
     )
 
 
-@router.get("/evidence", tags=["evidence"])
+@router.get("/evidence", tags=["evidence"], **returns(EvidenceDetailOut))
 def api_get_evidence(
     request: Request, session: SessionDep, project: str, ref: str
 ) -> dict[str, Any]:
     return evidence_service.get_evidence(
         session, get_principal(request, session), project_key=project, ref=ref
+    )
+
+
+@router.get("/evidence/unattached", tags=["evidence"], **returns(EvidenceListOut))
+def api_list_unattached_evidence(
+    request: Request, session: SessionDep, project: str
+) -> dict[str, Any]:
+    return evidence_service.list_unattached_evidence(
+        session, get_principal(request, session), project_key=project
     )
 
 
@@ -78,7 +99,7 @@ def api_download_evidence(
     )
 
 
-@router.post("/test-runs", tags=["test-runs"])
+@router.post("/test-runs", tags=["test-runs"], **returns(TestRunOut))
 def api_submit_test_run(
     body: TestRunSubmitRequest, request: Request, session: SessionDep
 ) -> dict[str, Any]:
@@ -87,12 +108,12 @@ def api_submit_test_run(
     )
 
 
-@router.get("/test-runs", tags=["test-runs"])
+@router.get("/test-runs", tags=["test-runs"], **returns(TestRunListOut))
 def api_list_test_runs(request: Request, session: SessionDep, project: str) -> dict[str, Any]:
     return run_service.list_test_runs(session, get_principal(request, session), project_key=project)
 
 
-@router.get("/test-runs/detail", tags=["test-runs"])
+@router.get("/test-runs/detail", tags=["test-runs"], **returns(TestRunOut))
 def api_get_test_run(
     request: Request, session: SessionDep, project: str, ref: str
 ) -> dict[str, Any]:
@@ -101,7 +122,7 @@ def api_get_test_run(
     )
 
 
-@router.post("/feedback", tags=["feedback"])
+@router.post("/feedback", tags=["feedback"], **returns(FeedbackOut))
 def api_submit_feedback(
     body: FeedbackSubmitRequest, request: Request, session: SessionDep
 ) -> dict[str, Any]:
@@ -110,7 +131,7 @@ def api_submit_feedback(
     )
 
 
-@router.get("/feedback", tags=["feedback"])
+@router.get("/feedback", tags=["feedback"], **returns(FeedbackListOut))
 def api_list_feedback(
     request: Request,
     session: SessionDep,
@@ -127,7 +148,7 @@ def api_list_feedback(
     )
 
 
-@router.get("/feedback/detail", tags=["feedback"])
+@router.get("/feedback/detail", tags=["feedback"], **returns(FeedbackOut))
 def api_get_feedback(
     request: Request, session: SessionDep, project: str, ref: str
 ) -> dict[str, Any]:
@@ -136,7 +157,7 @@ def api_get_feedback(
     )
 
 
-@router.post("/feedback/route", tags=["feedback"])
+@router.post("/feedback/route", tags=["feedback"], **returns(FeedbackOut))
 def api_route_feedback(
     body: FeedbackRouteRequest, request: Request, session: SessionDep
 ) -> dict[str, Any]:
@@ -149,7 +170,7 @@ def api_route_feedback(
     )
 
 
-@router.post("/feedback/triage", tags=["feedback"])
+@router.post("/feedback/triage", tags=["feedback"], **returns(FeedbackOut))
 def api_triage_feedback(
     body: FeedbackTriageRequest, request: Request, session: SessionDep
 ) -> dict[str, Any]:
@@ -167,7 +188,7 @@ def api_triage_feedback(
     )
 
 
-@router.post("/feedback/resolve", tags=["feedback"])
+@router.post("/feedback/resolve", tags=["feedback"], **returns(FeedbackOut))
 def api_resolve_feedback(
     body: FeedbackRef, request: Request, session: SessionDep
 ) -> dict[str, Any]:
@@ -176,7 +197,7 @@ def api_resolve_feedback(
     )
 
 
-@router.post("/feedback/verify", tags=["feedback"])
+@router.post("/feedback/verify", tags=["feedback"], **returns(FeedbackOut))
 def api_verify_feedback(
     body: FeedbackVerifyRequest, request: Request, session: SessionDep
 ) -> dict[str, Any]:
@@ -191,20 +212,26 @@ def api_verify_feedback(
     )
 
 
-@router.get("/impact-flags", tags=["impact"])
+@router.get("/impact-flags", tags=["impact"], **returns(ImpactListOut))
 def api_list_impact(
     request: Request,
     session: SessionDep,
     project: str,
     role: str | None = None,
     mine: bool = False,
+    include_acknowledged: bool = False,
 ) -> dict[str, Any]:
     return impact_service.list_impacted_items(
-        session, get_principal(request, session), project_key=project, role=role, mine=mine
+        session,
+        get_principal(request, session),
+        project_key=project,
+        role=role,
+        mine=mine,
+        include_acknowledged=include_acknowledged,
     )
 
 
-@router.post("/impact-flags/ack", tags=["impact"])
+@router.post("/impact-flags/ack", tags=["impact"], **returns(ImpactAckOut))
 def api_ack_impact(body: ImpactAckRequest, request: Request, session: SessionDep) -> dict[str, Any]:
     return impact_service.ack_impact(
         session,

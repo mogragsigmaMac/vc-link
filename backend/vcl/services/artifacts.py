@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from sqlmodel import Session, col, select
+from sqlmodel import Session, select
 
 from vcl.db.models import (
     DevTask,
@@ -33,7 +33,7 @@ from vcl.domain.enums import (
 from vcl.domain.errors import DomainError, ErrorCode
 from vcl.domain.principal import Principal
 from vcl.domain.rbac import Operation, can_write_kind, require_operation, require_write_kind
-from vcl.services.access import require_project
+from vcl.services.access import require_project, user_name
 from vcl.services.audit import record_audit
 from vcl.services.codes import next_code
 from vcl.services.impact import raise_flags
@@ -42,7 +42,7 @@ from vcl.services.locking import lock_row
 from vcl.services.refs import load_entity, resolve_ref
 from vcl.services.revisions import append_revision, current_body
 
-_MODELS: dict[EntityKind, type[Any]] = {
+ARTIFACT_MODELS: dict[EntityKind, type[Any]] = {
     EntityKind.RAW_REQUIREMENT: RawRequirement,
     EntityKind.PRD_ITEM: PrdItem,
     EntityKind.UI_SPEC: UiSpec,
@@ -130,10 +130,12 @@ def serialize_artifact(session: Session, kind: EntityKind, entity: Any) -> dict[
         payload["acceptance_md"] = entity.acceptance_md
     elif kind == EntityKind.UI_SPEC:
         payload["prd_item_id"] = str(entity.prd_item_id)
+        payload["prd"] = load_entity(session, EntityKind.PRD_ITEM, entity.prd_item_id).code
     elif kind == EntityKind.SYSTEM_DESIGN:
         payload["design_kind"] = entity.kind
     elif kind == EntityKind.DEV_TASK:
         payload["assignee_id"] = str(entity.assignee_id) if entity.assignee_id else None
+        payload["assignee"] = user_name(session, entity.assignee_id)
         payload["origin"] = entity.origin
         payload["source_feedback_id"] = (
             str(entity.source_feedback_id) if entity.source_feedback_id else None
@@ -168,7 +170,7 @@ def _upsert(
             intent=RefIntent.WRITE,
         )
         # Held until commit, so two edits based on the same version cannot both succeed.
-        entity = lock_row(session, _MODELS[kind], UUID(resolved.candidate.entity_id))
+        entity = lock_row(session, ARTIFACT_MODELS[kind], UUID(resolved.candidate.entity_id))
         expected = fields.get("expected_version")
         if expected is None:
             raise DomainError(
@@ -518,22 +520,6 @@ def _audit(
         target_id=str(entity.id),
     )
     session.flush()
-
-
-def list_kind(
-    session: Session,
-    principal: Principal,
-    *,
-    project_key: str,
-    kind: EntityKind,
-) -> list[dict[str, Any]]:
-    require_operation(principal, Operation.READ_PROJECT)
-    project = require_project(session, principal, project_key)
-    model = _MODELS[kind]
-    rows = session.exec(
-        select(model).where(model.project_id == project.id).order_by(col(model.code))
-    ).all()
-    return [serialize_artifact(session, kind, row) for row in rows]
 
 
 # Imported by adapters that need a write check without mutating.

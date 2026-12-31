@@ -8,7 +8,7 @@ from uuid import UUID
 
 from sqlmodel import Session, col, select
 
-from vcl.db.models import Revision
+from vcl.db.models import Revision, User
 from vcl.domain.artifacts import ARTIFACTS
 from vcl.domain.enums import EntityKind, RefIntent
 from vcl.domain.errors import DomainError, ErrorCode
@@ -74,6 +74,49 @@ def list_recent_revisions(
         }
         for row in rows[:limit]
     ]
+
+
+def list_revisions(
+    session: Session,
+    principal: Principal,
+    *,
+    project_key: str,
+    ref: str,
+    kind: str | None = None,
+) -> dict[str, Any]:
+    """Every version of one artifact, newest first, so a caller can choose two to compare."""
+    require_operation(principal, Operation.READ_REPORTS)
+    resolved = resolve_ref(
+        session,
+        principal,
+        project_key=project_key,
+        ref=ref,
+        kind=kind,
+        intent=RefIntent.READ,
+        allowed=ARTIFACTS,
+    )
+    rows = session.exec(
+        select(Revision, User)
+        .join(User, col(User.id) == col(Revision.author_id))
+        .where(
+            Revision.entity_kind == resolved.candidate.kind.value,
+            Revision.entity_id == UUID(resolved.candidate.entity_id),
+        )
+        .order_by(col(Revision.version).desc())
+    ).all()
+    return {
+        "resolved": resolved.metadata(),
+        "revisions": [
+            {
+                "version": revision.version,
+                "title": revision.title,
+                "change_note": revision.change_note,
+                "author": author.name,
+                "created_at": revision.created_at.isoformat(),
+            }
+            for revision, author in rows
+        ],
+    }
 
 
 def get_revision_diff(
