@@ -1,6 +1,7 @@
 """Runtime configuration loaded from environment variables."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,6 +20,8 @@ class Settings(BaseSettings):
     )
     api_host: str = Field(default="127.0.0.1", validation_alias="VCL_API_HOST")
     api_port: int = Field(default=8000, validation_alias="VCL_API_PORT")
+    data_dir: Path = Field(default=Path("data"), validation_alias="VCL_DATA_DIR")
+    session_ttl_hours: int = Field(default=12, validation_alias="VCL_SESSION_TTL_HOURS")
 
 
 @lru_cache(maxsize=1)

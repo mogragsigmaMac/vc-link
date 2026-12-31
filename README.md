@@ -1,6 +1,6 @@
 # VC Link
 
-Internal multi-project workbench for vibe-coding teams. Phase 0 delivers the repository skeleton, identity tables, Key bootstrap, health/whoami, native deploy scripts, and `make verify`.
+Internal multi-project workbench for vibe-coding teams. Phase 1 delivers identity, 4-role RBAC, `vcl admin`, the traceability chain, revisions, TraceLink, and `ref` dual matching.
 
 ## Local start
 

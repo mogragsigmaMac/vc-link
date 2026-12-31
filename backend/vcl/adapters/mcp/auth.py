@@ -35,6 +35,7 @@ class McpAuthMiddleware:
                 None,
                 channel=KeyChannel.MCP,
                 authorization=request.headers.get("authorization"),
+                audit_action="mcp.auth",
             )
             session.commit()
             scope.setdefault("state", {})

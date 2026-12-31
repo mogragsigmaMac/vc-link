@@ -20,6 +20,7 @@ class ProjectAccess:
     id: ProjectId
     key: str
     name: str
+    status: str = "active"
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +30,7 @@ class Principal:
     projects: tuple[ProjectAccess, ...]
     key_id: ApiKeyId
     channel: KeyChannel
+    session_id_hash: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -40,12 +42,24 @@ class Principal:
             },
             "role": self.role.value,
             "projects": [
-                {"id": str(project.id), "key": project.key, "name": project.name}
+                {
+                    "id": str(project.id),
+                    "key": project.key,
+                    "name": project.name,
+                    "status": project.status,
+                }
                 for project in self.projects
             ],
             "key_id": str(self.key_id),
             "channel": self.channel.value,
         }
+
+    def project_by_key(self, key: str) -> ProjectAccess | None:
+        needle = key.strip()
+        for project in self.projects:
+            if project.key == needle:
+                return project
+        return None
 
 
 def as_uuid(value: UUID | str) -> UUID:

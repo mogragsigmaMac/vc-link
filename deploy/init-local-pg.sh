@@ -19,10 +19,10 @@ detect_pg_cluster() {
     return 1
   fi
   pg_lsclusters --no-header 2>/dev/null | awk '
-    $4 == "online" { print $1, $2; exit }
+    $4 == "online" { print $1, $2; found = 1; exit }
     NR == 1 { first_ver = $1; first_name = $2 }
     END {
-      if (first_ver != "") {
+      if (!found && first_ver != "") {
         print first_ver, first_name
       }
     }

@@ -1,6 +1,7 @@
 """Domain errors mapped by each adapter into its own error format."""
 
 from enum import StrEnum
+from typing import Any
 
 
 class ErrorCode(StrEnum):
@@ -15,6 +16,14 @@ class ErrorCode(StrEnum):
     KEY_EXPIRED = "KEY_EXPIRED"
     VALIDATION_ERROR = "VALIDATION_ERROR"
     DATABASE_UNAVAILABLE = "DATABASE_UNAVAILABLE"
+    VERSION_CONFLICT = "VERSION_CONFLICT"
+    AMBIGUOUS_REF = "AMBIGUOUS_REF"
+    LAST_ADMIN_KEY = "LAST_ADMIN_KEY"
+    LAST_ADMIN = "LAST_ADMIN"
+    PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
+    CSRF_REJECTED = "CSRF_REJECTED"
+    INVALID_STATE = "INVALID_STATE"
+    PROJECT_ARCHIVED = "PROJECT_ARCHIVED"
 
 
 class DomainError(Exception):
@@ -24,8 +33,21 @@ class DomainError(Exception):
         message: str,
         *,
         hint: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.hint = hint
+        self.details = details or {}
+
+    def to_error_body(self) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "code": self.code.value,
+            "message": self.message,
+            "hint": self.hint,
+        }
+        for key, value in self.details.items():
+            if key not in {"code", "message", "hint"}:
+                body[key] = value
+        return body
