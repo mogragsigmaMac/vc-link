@@ -26,6 +26,7 @@ import { chooseProject, currentProject, projects } from "../state/project";
 import { role, session, signOut } from "../state/session";
 import GlobalSearch from "./GlobalSearch.vue";
 import StatusTag from "./StatusTag.vue";
+import { vLabel } from "../lib/vLabel";
 
 interface NavItem {
   name: string;
@@ -117,7 +118,7 @@ const leave = () =>
             class="item"
             :to="{ name: 'inbox' }"
           >
-            <InboxOutlined />收件箱
+            <InboxOutlined aria-hidden="true" />收件箱
           </RouterLink>
         </li>
       </ul>
@@ -131,7 +132,10 @@ const leave = () =>
             :class="{ child: item.child }"
             :to="{ name: item.name, params: { project: currentProject.key } }"
           >
-            <component :is="item.icon" />{{ item.label }}
+            <component
+              :is="item.icon"
+              aria-hidden="true"
+            />{{ item.label }}
           </RouterLink>
         </li>
       </ul>
@@ -151,7 +155,10 @@ const leave = () =>
               class="item"
               :to="{ name: item.name }"
             >
-              <component :is="item.icon" />{{ item.label }}
+              <component
+                :is="item.icon"
+                aria-hidden="true"
+              />{{ item.label }}
             </RouterLink>
           </li>
         </ul>
@@ -168,15 +175,15 @@ const leave = () =>
           @click="navOpen = true"
         >
           <template #icon>
-            <MenuOutlined />
+            <MenuOutlined aria-hidden="true" />
           </template>
         </Button>
         <Select
           v-if="currentProject !== null"
+          v-label="'切换项目'"
           class="project"
           :value="currentProject.key"
           :options="projectOptions"
-          aria-label="切换项目"
           @change="switchProject"
         />
         <GlobalSearch
@@ -195,7 +202,7 @@ const leave = () =>
             @click="leave"
           >
             <template #icon>
-              <LogoutOutlined />
+              <LogoutOutlined aria-hidden="true" />
             </template>
           </Button>
         </div>

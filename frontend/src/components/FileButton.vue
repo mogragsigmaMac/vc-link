@@ -23,16 +23,14 @@ function changed(): void {
     @click="input?.click()"
   >
     <template #icon>
-      <UploadOutlined />
+      <UploadOutlined aria-hidden="true" />
     </template>
     {{ label }}
   </Button>
   <input
     ref="input"
-    class="visually-hidden"
+    hidden
     type="file"
-    tabindex="-1"
-    :aria-label="`${label}文件`"
     :accept="accept"
     :multiple="multiple"
     @change="changed"

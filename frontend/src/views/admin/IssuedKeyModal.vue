@@ -42,8 +42,14 @@ async function copy(): Promise<void> {
           @click="copy"
         >
           <template #icon>
-            <CheckOutlined v-if="copied" />
-            <CopyOutlined v-else />
+            <CheckOutlined
+              v-if="copied"
+              aria-hidden="true"
+            />
+            <CopyOutlined
+              v-else
+              aria-hidden="true"
+            />
           </template>
           {{ copied ? "已复制" : "复制" }}
         </Button>

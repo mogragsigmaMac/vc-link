@@ -8,6 +8,7 @@ import { useAction } from "../composables/useAction";
 import { useLoader } from "../composables/useLoader";
 import { formatSize } from "../lib/format";
 import FileButton from "./FileButton.vue";
+import { vLabel } from "../lib/vLabel";
 
 /** Upload files, or take ones uploaded earlier (for example from the CLI) and not used yet. */
 const props = defineProps<{
@@ -64,12 +65,12 @@ const describe = (code: string): string => {
       />
       <Select
         v-if="options.length > 0"
+        v-label="`${label}：选用已上传的证据`"
         :value="undefined"
         size="small"
         class="earlier"
         :options="options"
         placeholder="选用已上传、未使用的证据"
-        :aria-label="`${label}：选用已上传的证据`"
         @select="takeEarlier"
       />
     </div>
@@ -87,7 +88,7 @@ const describe = (code: string): string => {
           @click="remove(code)"
         >
           <template #icon>
-            <DeleteOutlined />
+            <DeleteOutlined aria-hidden="true" />
           </template>
         </Button>
       </li>

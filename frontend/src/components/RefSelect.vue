@@ -6,6 +6,7 @@ import type { ArtifactKind, ArtifactRow } from "../api/types";
 import { useLoader } from "../composables/useLoader";
 import { describeError } from "../lib/errors";
 import { KIND, statusOf } from "../lib/labels";
+import { vLabel } from "../lib/vLabel";
 
 /** Pick artifacts of the given kinds by code or title. The value is a list of codes. */
 const props = defineProps<{
@@ -40,20 +41,21 @@ const groups = computed(() =>
 const value = computed(() => (props.multiple ? codes.value : codes.value[0]));
 
 function change(next: unknown): void {
-  codes.value = Array.isArray(next) ? next.map(String) : next === undefined ? [] : [String(next)];
-  emit("pick", (rows.data.value ?? []).filter((row) => codes.value.includes(row.code)));
+  const picked = Array.isArray(next) ? next.map(String) : next === undefined ? [] : [String(next)];
+  codes.value = picked;
+  emit("pick", (rows.data.value ?? []).filter((row) => picked.includes(row.code)));
 }
 </script>
 
 <template>
   <Select
     :id="id"
+    v-label="label"
     :value="value"
     :mode="multiple ? 'multiple' : undefined"
     :options="groups"
     :loading="rows.loading.value"
     :placeholder="placeholder ?? '按编号或名称选择'"
-    :aria-label="label"
     :not-found-content="rows.error.value ? describeError(rows.error.value).message : '没有可选条目'"
     show-search
     allow-clear

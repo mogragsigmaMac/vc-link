@@ -23,6 +23,7 @@ import { isActive } from "../../state/project";
 import { role } from "../../state/session";
 import FeedbackDrawer from "./FeedbackDrawer.vue";
 import FeedbackForm from "./FeedbackForm.vue";
+import { vLabel } from "../../lib/vLabel";
 
 const props = defineProps<{ project: string }>();
 const writable = computed(() => canWrite(role.value, "qa") && isActive(props.project));
@@ -113,7 +114,7 @@ async function submitted(item: Feedback): Promise<void> {
           @click="drawer.create()"
         >
           <template #icon>
-            <PlusOutlined />
+            <PlusOutlined aria-hidden="true" />
           </template>
           提交反馈
         </Button>
@@ -127,10 +128,10 @@ async function submitted(item: Feedback): Promise<void> {
     >
       <Select
         v-model:value="baseline"
+        v-label="'按基线对比筛选'"
         class="baseline"
         :options="baselineOptions"
         placeholder="基线对比"
-        aria-label="按基线对比筛选"
         allow-clear
       />
     </FilterBar>

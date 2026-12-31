@@ -22,6 +22,7 @@ import { role } from "../../state/session";
 import ArtifactDrawer from "./ArtifactDrawer.vue";
 import CreateArtifactDrawer from "./CreateArtifactDrawer.vue";
 import { artifactColumns, MODULES } from "./modules";
+import { vLabel } from "../../lib/vLabel";
 
 const props = defineProps<{ project: string; kind: ArtifactKind }>();
 const module = computed(() => MODULES[props.kind]);
@@ -84,7 +85,7 @@ const changed = (): void => void rows.reload();
           @click="drawer.create()"
         >
           <template #icon>
-            <PlusOutlined />
+            <PlusOutlined aria-hidden="true" />
           </template>
           {{ module.create }}
         </Button>
@@ -99,10 +100,10 @@ const changed = (): void => void rows.reload();
       <Select
         v-if="module.facet !== null"
         v-model:value="facet"
+        v-label="`按${module.facet.title}筛选`"
         class="facet"
         :options="facetOptions"
         :placeholder="module.facet.title"
-        :aria-label="`按${module.facet.title}筛选`"
         allow-clear
       />
     </FilterBar>

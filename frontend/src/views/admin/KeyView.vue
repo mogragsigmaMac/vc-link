@@ -125,7 +125,7 @@ const revoke = (key: ApiKey) =>
           @click="issuing = true"
         >
           <template #icon>
-            <PlusOutlined />
+            <PlusOutlined aria-hidden="true" />
           </template>
           签发 Key
         </Button>

@@ -38,7 +38,10 @@ const keyword = defineModel<string>("keyword", { default: "" });
       allow-clear
     >
       <template #prefix>
-        <SearchOutlined class="muted" />
+        <SearchOutlined
+          class="muted"
+          aria-hidden="true"
+        />
       </template>
     </Input>
   </div>

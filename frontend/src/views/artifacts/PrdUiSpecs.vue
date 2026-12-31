@@ -55,7 +55,7 @@ const create = () =>
         @click="create"
       >
         <template #icon>
-          <PlusOutlined />
+          <PlusOutlined aria-hidden="true" />
         </template>
         新建 UI 规范
       </Button>
@@ -84,7 +84,10 @@ const create = () =>
             :aria-label="`${expanded === spec.code ? '收起' : '展开'} ${spec.code}`"
             @click="toggle(spec.code)"
           >
-            <RightOutlined :rotate="expanded === spec.code ? 90 : 0" />
+            <RightOutlined
+              :rotate="expanded === spec.code ? 90 : 0"
+              aria-hidden="true"
+            />
           </button>
           <RouterLink
             class="tabular"

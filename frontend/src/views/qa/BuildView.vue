@@ -80,7 +80,7 @@ async function registered(buildRef: string): Promise<void> {
           @click="drawer.create()"
         >
           <template #icon>
-            <PlusOutlined />
+            <PlusOutlined aria-hidden="true" />
           </template>
           登记构建
         </Button>

@@ -72,7 +72,7 @@ watch(
         aria-label="关闭详情"
         @click="emit('close')"
       >
-        <CloseOutlined />
+        <CloseOutlined aria-hidden="true" />
       </button>
       <div
         v-if="$slots.actions"

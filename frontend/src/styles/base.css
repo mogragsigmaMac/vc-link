@@ -43,7 +43,12 @@ ol {
 
 a {
   color: var(--color-primary);
+  text-decoration: none;
   text-underline-offset: 3px;
+}
+
+a:hover {
+  text-decoration: underline;
 }
 
 a:hover {

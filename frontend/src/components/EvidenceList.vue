@@ -43,7 +43,7 @@ defineProps<{ project: string; evidence: readonly Evidence[] }>();
             :href="item.content_path"
             :download="item.filename"
             :aria-label="`下载 ${item.code}`"
-          ><DownloadOutlined /></a>
+          ><DownloadOutlined aria-hidden="true" /></a>
         </p>
       </li>
     </ul>

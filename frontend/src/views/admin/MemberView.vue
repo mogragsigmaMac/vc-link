@@ -17,6 +17,7 @@ import { ROLE, statusOf } from "../../lib/labels";
 import { toast } from "../../lib/toast";
 import { projects } from "../../state/project";
 import { refreshPrincipal, session } from "../../state/session";
+import { vLabel } from "../../lib/vLabel";
 
 const { busy, run } = useAction();
 const users = useLoader(listUsers);
@@ -157,7 +158,7 @@ function askDisable(user: AdminUser): void {
           @click="openAdd()"
         >
           <template #icon>
-            <PlusOutlined />
+            <PlusOutlined aria-hidden="true" />
           </template>
           添加成员
         </Button>
@@ -187,11 +188,11 @@ function askDisable(user: AdminUser): void {
       <template #cell-role="{ row }">
         <Select
           v-if="row.status === 'active'"
+          v-label="`${row.name} 的角色`"
           size="small"
           class="role"
           :value="row.role"
           :options="roleOptions"
-          :aria-label="`${row.name} 的角色`"
           @change="(next: unknown) => changeRole(row, next)"
         />
         <span
@@ -222,7 +223,7 @@ function askDisable(user: AdminUser): void {
               :aria-label="`把 ${row.name} 移出 ${project.key}`"
               @click="askRemove(row, project.key)"
             >
-              <CloseOutlined />
+              <CloseOutlined aria-hidden="true" />
             </button>
           </li>
         </ul>

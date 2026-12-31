@@ -11,6 +11,7 @@ import { ARTIFACT_KINDS, codeRoute, isArtifactKind } from "../lib/routes";
 import { ARTIFACT_RELS, defaultRel, isUpstream } from "../lib/trace";
 import DetailSection from "./DetailSection.vue";
 import RefSelect from "./RefSelect.vue";
+import { vLabel } from "../lib/vLabel";
 
 const props = defineProps<{ project: string; lineage: Lineage; editable: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -88,7 +89,7 @@ const remove = (link: LineageLink) =>
         @click="adding = true"
       >
         <template #icon>
-          <PlusOutlined />
+          <PlusOutlined aria-hidden="true" />
         </template>
         添加关系
       </Button>
@@ -146,8 +147,8 @@ const remove = (link: LineageLink) =>
       />
       <Select
         v-model:value="rel"
+        v-label="'关系类型'"
         :options="relOptions"
-        aria-label="关系类型"
       />
       <div class="form-actions">
         <Button
@@ -193,7 +194,7 @@ const remove = (link: LineageLink) =>
             :aria-label="`解除与 ${otherEnd(link).code} 的关系`"
           >
             <template #icon>
-              <DisconnectOutlined />
+              <DisconnectOutlined aria-hidden="true" />
             </template>
           </Button>
         </Popconfirm>

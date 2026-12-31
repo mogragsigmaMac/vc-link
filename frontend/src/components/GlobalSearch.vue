@@ -110,7 +110,10 @@ function choose(code: unknown): void {
       allow-clear
     >
       <template #prefix>
-        <SearchOutlined class="muted" />
+        <SearchOutlined
+          class="muted"
+          aria-hidden="true"
+        />
       </template>
     </Input>
     <template #option="{ item }: { item: RefItem }">

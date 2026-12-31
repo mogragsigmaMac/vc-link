@@ -109,7 +109,7 @@ const setStatus = (status: string) =>
           @click="editing = true"
         >
           <template #icon>
-            <EditOutlined />
+            <EditOutlined aria-hidden="true" />
           </template>
           编辑
         </Button>
@@ -118,7 +118,7 @@ const setStatus = (status: string) =>
             size="small"
             :loading="busy"
           >
-            更改状态 <DownOutlined />
+            更改状态 <DownOutlined aria-hidden="true" />
           </Button>
           <template #overlay>
             <Menu @click="({ key }) => setStatus(String(key))">
@@ -137,7 +137,7 @@ const setStatus = (status: string) =>
         @click="comparing = true"
       >
         <template #icon>
-          <DiffOutlined />
+          <DiffOutlined aria-hidden="true" />
         </template>
         版本差异
       </Button>

@@ -91,7 +91,7 @@ async function submitted(run: TestRun): Promise<void> {
           @click="drawer.create()"
         >
           <template #icon>
-            <PlusOutlined />
+            <PlusOutlined aria-hidden="true" />
           </template>
           提交测试运行
         </Button>

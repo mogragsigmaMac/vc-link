@@ -8,6 +8,7 @@ import { parseUnifiedDiff } from "../lib/diff";
 import { formatTime } from "../lib/format";
 import EmptyState from "./EmptyState.vue";
 import ErrorNotice from "./ErrorNotice.vue";
+import { vLabel } from "../lib/vLabel";
 
 /** Mount it to open it. Without a range it compares the two newest versions. */
 const props = defineProps<{
@@ -83,14 +84,14 @@ const notes = computed<Revision[]>(() => {
       <div class="versions">
         <Select
           v-model:value="from"
+          v-label="'旧版本'"
           :options="options"
-          aria-label="旧版本"
         />
         <span class="muted">对比</span>
         <Select
           v-model:value="to"
+          v-label="'新版本'"
           :options="options"
-          aria-label="新版本"
         />
       </div>
       <ul

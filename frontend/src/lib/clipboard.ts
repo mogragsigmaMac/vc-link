@@ -6,7 +6,7 @@ export async function copyText(text: string): Promise<boolean> {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      return false;
+      // A policy can block the API and still allow the older command below.
     }
   }
   const holder = document.createElement("textarea");

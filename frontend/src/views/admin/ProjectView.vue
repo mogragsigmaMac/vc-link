@@ -80,7 +80,7 @@ const archive = (project: Project) =>
           @click="openCreate"
         >
           <template #icon>
-            <PlusOutlined />
+            <PlusOutlined aria-hidden="true" />
           </template>
           新建项目
         </Button>
